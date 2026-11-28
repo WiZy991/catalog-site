@@ -4151,6 +4151,31 @@ def _farpost_openpyxl_mark_columns_text(ws, cols):
             cell.number_format = '@'
 
 
+def iter_products_for_farpost_export(queryset, chunk_size=400):
+    """
+    Итерация товаров для выгрузки Farpost без «too many SQL variables» в SQLite.
+
+    Django prefetch_related('images') строит WHERE id IN (...все id...), а у SQLite
+    лимит переменных (~999). Поэтому грузим чанками с prefetch только внутри чанка.
+    """
+    from .models import Product
+
+    # Уже список / генератор — отдаём как есть
+    if not hasattr(queryset, 'values_list'):
+        yield from queryset
+        return
+
+    ids = list(queryset.order_by('id').values_list('id', flat=True))
+    for i in range(0, len(ids), chunk_size):
+        chunk_ids = ids[i:i + chunk_size]
+        yield from (
+            Product.objects.filter(id__in=chunk_ids)
+            .select_related('category')
+            .prefetch_related('images')
+            .order_by('id')
+        )
+
+
 def generate_farpost_api_file(products, file_format='xls', request=None):
     """
     Генерирует файл для отправки в API Farpost.
@@ -4164,6 +4189,10 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
     import io
     import csv
     from datetime import datetime
+
+    # QuerySet с возможным огромным prefetch — всегда через чанки (SQLite-safe)
+    if hasattr(products, 'values_list'):
+        products = iter_products_for_farpost_export(products)
     
     if file_format == 'csv':
         # CSV формат
