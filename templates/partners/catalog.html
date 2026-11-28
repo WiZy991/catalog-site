@@ -149,123 +149,64 @@
     }
     
     .catalog-content-wrapper {
-        display: flex;
-        gap: 1.5rem;
+        display: block;
         width: 100%;
-        align-items: flex-start;
         margin-top: 0;
     }
-    
-    .catalog-sidebar {
-        background: var(--color-white);
-        border-radius: var(--radius-lg);
-        padding: 1.25rem;
-        box-shadow: var(--shadow-sm);
-        border: 2px solid var(--color-gray-200);
-        height: fit-content;
-        position: sticky;
-        top: 20px;
-        flex-shrink: 0;
-        width: 220px;
-    }
-    
-    .sidebar-title {
-        font-size: 1.1rem;
-        font-weight: 600;
-        margin-bottom: 1rem;
-        color: var(--color-gray-900);
-    }
-    
-    .category-list {
-        list-style: none;
-        padding: 0;
-        margin: 0;
-    }
-    
-    .category-list__item {
-        margin-bottom: 0.25rem;
-    }
-    
-    .category-list__item--has-children {
-        position: relative;
-    }
-    
-    .category-list__header {
-        display: flex;
-        align-items: center;
+
+    .catalog-categories {
         width: 100%;
+        margin: 0 0 1rem;
+        padding: 0.75rem 0 1rem;
+        border-bottom: 1px solid var(--color-gray-200);
     }
-    
-    .category-list__link {
+
+    .catalog-categories__row {
         display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
         align-items: center;
-        flex: 1;
-        padding: 0.5rem 0.75rem;
+    }
+
+    .catalog-categories__row--sub {
+        margin-top: 0.5rem;
+        padding-top: 0.5rem;
+        border-top: 1px dashed var(--color-gray-200);
+    }
+
+    .catalog-categories__link {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.45rem 0.85rem;
         border-radius: var(--radius-md);
-        text-decoration: none;
+        border: 1px solid var(--color-gray-200);
+        background: var(--color-white);
         color: var(--color-gray-700);
+        text-decoration: none;
+        font-size: 0.9rem;
+        line-height: 1.2;
+        white-space: nowrap;
         transition: all var(--transition-fast);
     }
-    
-    .category-list__link:hover,
-    .category-list__link--active {
-        background: var(--color-gray-100);
+
+    .catalog-categories__link:hover {
+        border-color: var(--color-brand-red);
         color: var(--color-brand-red);
     }
-    
-    .category-list__link--active {
+
+    .catalog-categories__link--active {
+        background: var(--color-brand-red);
+        border-color: var(--color-brand-red);
+        color: var(--color-brand-white);
         font-weight: 600;
     }
-    
-    .category-list__toggle {
-        background: transparent;
-        border: none;
-        padding: 0.5rem 0.5rem;
-        cursor: pointer;
-        color: var(--color-gray-600);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        transition: transform var(--transition-fast);
-        font-size: 0.8rem;
+
+    .catalog-categories__link--active:hover {
+        color: var(--color-brand-white);
     }
-    
-    .category-list__toggle:hover {
-        color: var(--color-brand-red);
-    }
-    
-    .category-list__toggle--expanded {
-        transform: rotate(90deg);
-    }
-    
-    .category-list--nested {
-        max-height: 0;
-        overflow: hidden;
-        transition: max-height 0.3s ease-out;
-        margin-left: 0;
-        margin-top: 0;
-        padding-left: 0;
-        border-left: none;
-    }
-    
-    .category-list--nested.expanded {
-        max-height: 1000px;
-        margin-left: 1rem;
-        margin-top: 0.25rem;
-        padding-left: 0.5rem;
-        border-left: 2px solid var(--color-gray-200);
-    }
-    
-    .category-list__link--sub {
-        font-size: 0.9rem;
-        padding: 0.4rem 0.5rem;
-    }
-    
-    .category-list__count {
-        color: var(--color-gray-500);
-        font-size: 0.85rem;
-        font-weight: normal;
-        margin-left: 0.25rem;
+
+    .catalog-sidebar {
+        display: none !important;
     }
     
     /* Улучшения для мобильных устройств */
@@ -309,7 +250,7 @@
     
     .catalog-main {
         min-height: 500px;
-        flex: 1;
+        width: 100%;
         overflow: hidden;
     }
     
@@ -609,26 +550,26 @@
         width: 9%;
         min-width: 100px;
         max-width: 130px;
-    } /* Артикул */
+    } /* OEM */
 
     .products-table th:nth-child(3),
     .products-table td:nth-child(3) {
         width: 9%;
         min-width: 100px;
         max-width: 130px;
-    } /* OEM */
+    } /* Артикул */
     
     .products-table th:nth-child(4),
     .products-table td:nth-child(4) { 
         width: 26%;
         min-width: 220px;
-    } /* Описание */
+    } /* Наименование */
     
     .products-table th:nth-child(5),
     .products-table td:nth-child(5) { 
-        width: 14%;
-        min-width: 130px;
-        max-width: 170px;
+        width: 8%;
+        min-width: 72px;
+        max-width: 90px;
     } /* Наличие */
     
     .products-table th:nth-child(6),
@@ -788,11 +729,11 @@
     .availability-badge {
         display: inline-flex;
         align-items: center;
-        gap: 0.3rem;
-        padding: 0.35rem 0.5rem;
-        border-radius: var(--radius-sm);
-        font-size: 0.72rem;
-        font-weight: 500;
+        gap: 0.25rem;
+        padding: 0.2rem 0.35rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
         white-space: nowrap;
         max-width: 100%;
         box-sizing: border-box;
@@ -1681,6 +1622,20 @@
             font-size: 0.9rem;
         }
     }
+    /* ТЗ: боковой блок категорий удалён — таблица на всю ширину */
+    .catalog-sidebar {
+        display: none !important;
+    }
+    .catalog-content-wrapper {
+        display: block !important;
+        width: 100% !important;
+    }
+    .catalog-main {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: none !important;
+        order: 0 !important;
+    }
 </style>
 
 <script>
@@ -1998,6 +1953,36 @@ document.addEventListener('DOMContentLoaded', function() {
             
         </div>
         
+        <!-- Категории над поиском (ТЗ 1.1–1.2) -->
+        <nav class="catalog-categories" aria-label="Категории товаров">
+            <div class="catalog-categories__row">
+                <a href="{% url 'partners:catalog' %}"
+                   class="catalog-categories__link {% if not current_category %}catalog-categories__link--active{% endif %}">
+                    Все товары
+                </a>
+                {% for category in categories %}
+                <a href="{% url 'partners:catalog_category' category.slug %}"
+                   class="catalog-categories__link {% if current_category and current_category.pk == category.pk %}catalog-categories__link--active{% elif current_category and current_category.parent and current_category.parent.pk == category.pk %}catalog-categories__link--active{% endif %}">
+                    {{ category.name }}
+                </a>
+                {% endfor %}
+            </div>
+            {% for category in categories %}
+                {% if category.active_children %}
+                    {% if current_category and current_category.pk == category.pk or current_category.parent_id == category.pk %}
+                    <div class="catalog-categories__row catalog-categories__row--sub">
+                        {% for subcategory in category.active_children %}
+                        <a href="{% url 'partners:catalog_category' subcategory.slug %}"
+                           class="catalog-categories__link {% if current_category and current_category.pk == subcategory.pk %}catalog-categories__link--active{% endif %}">
+                            {{ subcategory.name }}
+                        </a>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                {% endif %}
+            {% endfor %}
+        </nav>
+
         <!-- Поисковая строка и фильтр -->
         <div class="catalog-controls">
             <select class="sort-select" onchange="location = this.value;">
@@ -2030,60 +2015,6 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         
         <div class="catalog-content-wrapper">
-            <!-- Sidebar -->
-            <aside class="catalog-sidebar" style="display: block !important; visibility: visible !important;">
-                <h3 class="sidebar-title">Категории</h3>
-                <ul class="category-list" style="display: block !important; visibility: visible !important;">
-                    <li class="category-list__item" style="display: block !important; visibility: visible !important;">
-                        <a href="{% url 'partners:catalog' %}" 
-                           class="category-list__link {% if not current_category %}category-list__link--active{% endif %}"
-                           style="display: inline-flex !important; visibility: visible !important;">
-                            Все товары
-                        </a>
-                    </li>
-                    {% if categories %}
-                    {% for category in categories %}
-                        <li class="category-list__item {% if category.active_children %}category-list__item--has-children{% endif %}" style="display: block !important; visibility: visible !important;">
-                            <div class="category-list__header" style="display: flex !important; visibility: visible !important;">
-                            <a href="{% url 'partners:catalog_category' category.slug %}" 
-                                   class="category-list__link {% if current_category and current_category.pk == category.pk %}category-list__link--active{% elif current_category and current_category.parent and current_category.parent.pk == category.pk %}category-list__link--active{% endif %}"
-                                   style="display: inline-flex !important; visibility: visible !important;">
-                                {{ category.name }}
-                            </a>
-                            {% if category.active_children %}
-                            <button type="button" 
-                                    class="category-list__toggle {% if current_category and current_category.parent and current_category.parent.pk == category.pk %}category-list__toggle--expanded{% endif %}" 
-                                    data-category-id="{{ category.pk }}"
-                                    aria-label="Развернуть подкатегории">
-                                <i class="bi bi-chevron-right"></i>
-                            </button>
-                            {% endif %}
-                        </div>
-                        {% if category.active_children %}
-                        <ul class="category-list category-list--nested {% if current_category and current_category.parent and current_category.parent.pk == category.pk %}expanded{% endif %}" 
-                            id="subcategories-{{ category.pk }}">
-                            {% for subcategory in category.active_children %}
-                            <li class="category-list__item">
-                                <a href="{% url 'partners:catalog_category' subcategory.slug %}" 
-                                   class="category-list__link category-list__link--sub {% if current_category and current_category.pk == subcategory.pk %}category-list__link--active{% endif %}">
-                                    {{ subcategory.name }}
-                                </a>
-                            </li>
-                            {% endfor %}
-                        </ul>
-                        {% endif %}
-                    </li>
-                    {% endfor %}
-                    {% else %}
-                        <li class="category-list__item">
-                            <span class="text-muted" style="padding: 0.5rem 0.75rem; display: block; font-size: 0.9rem; text-align: center;">
-                                Категории отсутствуют. Обратитесь к администратору.
-                            </span>
-                        </li>
-                    {% endif %}
-                </ul>
-            </aside>
-            
             <!-- Main Content -->
             <main class="catalog-main">
                 {% if products %}
@@ -2092,9 +2023,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         <thead>
                             <tr>
                                 <th>Номер производителя</th>
-                                <th>Артикул</th>
                                 <th>OEM</th>
-                                <th>Описание</th>
+                                <th>Артикул</th>
+                                <th>Наименование</th>
                                 <th>Наличие</th>
                                 <th>Цена</th>
                                 <th>Количество</th>
@@ -2110,16 +2041,16 @@ document.addEventListener('DOMContentLoaded', function() {
                                         <span class="text-muted">—</span>
                                     {% endif %}
                                 </td>
-                                <td class="products-table__article" title="{% if product.catalog_article %}{{ product.catalog_article }}{% endif %}">
-                                    {% if product.catalog_article %}
-                                        {{ product.catalog_article|truncatechars:20 }}
+                                <td class="products-table__article" title="{% if product.catalog_oem %}{{ product.catalog_oem }}{% endif %}">
+                                    {% if product.catalog_oem %}
+                                        {{ product.catalog_oem|truncatechars:20 }}
                                     {% else %}
                                         <span class="text-muted">—</span>
                                     {% endif %}
                                 </td>
-                                <td class="products-table__article" title="{% if product.catalog_oem %}{{ product.catalog_oem }}{% endif %}">
-                                    {% if product.catalog_oem %}
-                                        {{ product.catalog_oem|truncatechars:20 }}
+                                <td class="products-table__article" title="{% if product.catalog_article %}{{ product.catalog_article }}{% endif %}">
+                                    {% if product.catalog_article %}
+                                        {{ product.catalog_article|truncatechars:20 }}
                                     {% else %}
                                         <span class="text-muted">—</span>
                                     {% endif %}
@@ -2139,19 +2070,19 @@ document.addEventListener('DOMContentLoaded', function() {
                                 </td>
                                 <td class="products-table__availability">
                                     {% if product.availability == 'in_stock' %}
-                                        <span class="availability-badge availability-badge--in">
-                                            <i class="bi bi-check-circle"></i> 
-                                            <span>В наличии{% if product.quantity %} ({{ product.quantity }} шт.){% endif %}</span>
+                                        <span class="availability-badge availability-badge--in" title="В наличии">
+                                            <i class="bi bi-check-circle-fill"></i>
+                                            <span>{% if product.quantity %}{{ product.quantity }} шт.{% else %}есть{% endif %}</span>
                                         </span>
                                     {% elif product.availability == 'order' %}
-                                        <span class="availability-badge availability-badge--order">
-                                            <i class="bi bi-clock"></i> 
-                                            <span>Под заказ</span>
+                                        <span class="availability-badge availability-badge--order" title="Под заказ">
+                                            <i class="bi bi-clock-fill"></i>
+                                            <span>заказ</span>
                                         </span>
                                     {% else %}
-                                        <span class="availability-badge availability-badge--out">
-                                            <i class="bi bi-x-circle"></i> 
-                                            <span>Нет в наличии</span>
+                                        <span class="availability-badge availability-badge--out" title="Нет в наличии">
+                                            <i class="bi bi-x-circle-fill"></i>
+                                            <span>нет</span>
                                         </span>
                                     {% endif %}
                                 </td>

@@ -434,10 +434,9 @@
                     <span class="product-info__meta-item">
                         <strong>Артикул:</strong> {{ product.supplier_article }}
                     </span>
-                    {% endif %}
-                    {% if product.article %}
+                    {% elif product.article %}
                     <span class="product-info__meta-item">
-                        <strong>Номер производителя:</strong> {{ product.article }}
+                        <strong>Артикул:</strong> {{ product.article }}
                     </span>
                     {% endif %}
                     {% if article2_value %}
