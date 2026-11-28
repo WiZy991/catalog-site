@@ -24,6 +24,7 @@ from catalog.services import (
     format_models_multiline,
     product_part_number_value,
     product_catalog_article_value,
+    product_oem_value,
     enrich_wholesale_catalog_codes,
     sort_display_characteristics,
     ensure_display_part_number,
@@ -443,17 +444,7 @@ class PartnerProductView(PartnerRequiredMixin, DetailView):
         def _format_models_multiline(v: str) -> str:
             return format_models_multiline(v)
         article2_keys = ('артикул2', 'article2', 'oem', 'oem номер', 'oem-номер')
-        article2_value = ''
-        cross_numbers = product.get_cross_numbers_list()
-        if cross_numbers:
-            article2_value = ', '.join(cross_numbers)
-        if not article2_value:
-            for key, value in all_characteristics:
-                if str(key).strip().lower() in article2_keys and value:
-                    article2_value = str(value).strip()
-                    break
-        if article2_value:
-            article2_value = str(article2_value).strip().lstrip('/')
+        article2_value = product_oem_value(product)
 
         excluded_keys = ['прокладка', 'gasket', 'паронит', 'paronit', 'материал', 'material']
         characteristics = []
@@ -710,7 +701,9 @@ class PublicPartnerCatalogView(ListView):
         partner = get_partner_or_none(self.request.user)
         for product in context.get('products', []):
             product.compact_name = build_farpost_compact_name(product)
-            product.catalog_part_code, product.catalog_article = enrich_wholesale_catalog_codes(product)
+            product.catalog_part_code, product.catalog_article, product.catalog_oem = (
+                enrich_wholesale_catalog_codes(product)
+            )
             base_price = product.wholesale_price or product.price or 0
             pricing = get_partner_pricing(partner, base_price)
             product.partner_wholesale_price = pricing['wholesale_price']
@@ -777,17 +770,7 @@ class PublicPartnerProductView(DetailView):
         def _format_models_multiline(v: str) -> str:
             return format_models_multiline(v)
         article2_keys = ('артикул2', 'article2', 'oem', 'oem номер', 'oem-номер')
-        article2_value = ''
-        cross_numbers = product.get_cross_numbers_list()
-        if cross_numbers:
-            article2_value = ', '.join(cross_numbers)
-        if not article2_value:
-            for key, value in all_characteristics:
-                if str(key).strip().lower() in article2_keys and value:
-                    article2_value = str(value).strip()
-                    break
-        if article2_value:
-            article2_value = str(article2_value).strip().lstrip('/')
+        article2_value = product_oem_value(product)
 
         characteristics = []
         first_model = ''
@@ -960,7 +943,9 @@ class PartnerCatalogView(PartnerRequiredMixin, ListView):
         partner = get_partner_or_none(self.request.user)
         for product in context.get('products', []):
             product.compact_name = build_farpost_compact_name(product)
-            product.catalog_part_code, product.catalog_article = enrich_wholesale_catalog_codes(product)
+            product.catalog_part_code, product.catalog_article, product.catalog_oem = (
+                enrich_wholesale_catalog_codes(product)
+            )
             base_price = product.wholesale_price or product.price or 0
             pricing = get_partner_pricing(partner, base_price)
             product.partner_wholesale_price = pricing['wholesale_price']

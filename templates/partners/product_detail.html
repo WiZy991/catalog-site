@@ -401,7 +401,7 @@
             <div class="product-gallery">
                 <div class="product-gallery__main">
                     {% with main_image=product.get_main_image %}
-                        {% if main_image %}
+                        {% if main_image and main_image.image %}
                             <img src="{{ main_image.image.url }}" alt="{{ product.name }}" id="mainImage" onclick="onesimusOpenImageModal(this.src, this.alt)">
                         {% else %}
                             <i class="bi bi-image" style="font-size: 5rem; color: #ccc;"></i>
@@ -413,10 +413,12 @@
                 {% if all_images.count > 1 %}
                 <div class="product-gallery__thumbs">
                     {% for image in all_images %}
+                    {% if image.image %}
                     <div class="product-gallery__thumb {% if forloop.first %}product-gallery__thumb--active{% endif %}" 
                          onclick="changeImage('{{ image.image.url }}', this)">
                         <img src="{{ image.image.url }}" alt="{{ product.name }}">
                     </div>
+                    {% endif %}
                     {% endfor %}
                 </div>
                 {% endif %}
@@ -435,7 +437,12 @@
                     {% endif %}
                     {% if product.article %}
                     <span class="product-info__meta-item">
-                        <strong>Номер:</strong> {{ product.article }}
+                        <strong>Номер производителя:</strong> {{ product.article }}
+                    </span>
+                    {% endif %}
+                    {% if article2_value %}
+                    <span class="product-info__meta-item">
+                        <strong>OEM:</strong> {{ article2_value }}
                     </span>
                     {% endif %}
                 </div>
@@ -461,9 +468,15 @@
                     </span>
                 </div>
                 
-                {% if product.short_description %}
+                {% if product.short_description or product.description %}
                 <div class="product-info__section">
-                    <div class="product-info__description">{{ product.short_description }}</div>
+                    <div class="product-info__description">
+                        {% if product.short_description %}
+                            {{ product.short_description }}
+                        {% else %}
+                            {{ product.description|linebreaksbr }}
+                        {% endif %}
+                    </div>
                 </div>
                 {% endif %}
                 

@@ -238,7 +238,7 @@ YANDEX_VERIFICATION = ''  # Пример: 'abc123def456'
 GOOGLE_VERIFICATION = '6SUz-SXnfQfOtD_ccG7xrTjg-cnMacwIBMJOnfSOvbc'
 
 # Яндекс.Метрика (опционально)
-YANDEX_METRICA_ID = ''  # ID счетчика Яндекс.Метрики (если используется)
+YANDEX_METRICA_ID = '107271307'  # ID счетчика Яндекс.Метрики
 
 # Ссылки на мессенджеры
 WHATSAPP_URL = 'https://wa.me/message/5ILUQN5XFXQJM1'

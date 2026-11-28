@@ -4053,7 +4053,7 @@ def _product_characteristic_value_by_keys(product, keys):
 def product_part_number_value(product):
     """
     Поле «Номер производителя» из 1С: характеристики товара или JSON properties.
-    Используется в оптовом каталоге в колонке «Код детали» (отдельно от артикула).
+    Используется в оптовом каталоге в колонке «Номер производителя» (отдельно от артикула).
     """
     part_keys = PART_NUMBER_SOURCE_KEYS | {PART_NUMBER_DISPLAY_LABEL.lower()}
     return _product_characteristic_value_by_keys(product, part_keys)
@@ -4065,8 +4065,16 @@ OEM_SOURCE_KEYS = frozenset({
 
 
 def product_oem_value(product):
-    """Поле OEM / Артикул2 из характеристик 1С."""
-    return _product_characteristic_value_by_keys(product, OEM_SOURCE_KEYS)
+    """Поле OEM / Артикул2 из характеристик 1С; fallback — cross_numbers."""
+    val = _product_characteristic_value_by_keys(product, OEM_SOURCE_KEYS)
+    if val:
+        return str(val).strip().lstrip('/')
+    cross = getattr(product, 'cross_numbers', None) or ''
+    if cross:
+        parts = [n.strip().lstrip('/') for n in str(cross).split(',') if n.strip()]
+        if parts:
+            return ', '.join(parts)
+    return ''
 
 
 def product_catalog_article_value(product):
@@ -4082,14 +4090,15 @@ def product_catalog_article_value(product):
 
 def enrich_wholesale_catalog_codes(product):
     """
-    Код детали + артикул для таблицы опта.
+    Номер производителя + артикул + OEM для таблицы опта.
     Для товаров «нет в наличии» (созданных из import) подставляем те же поля,
     что у карточек в наличии; при пустых — из розничного аналога с тем же external_id.
     """
     part_code = product_part_number_value(product)
     article = product_catalog_article_value(product)
-    if (part_code and article) or not getattr(product, 'external_id', None):
-        return part_code, article
+    oem = product_oem_value(product)
+    if (part_code and article and oem) or not getattr(product, 'external_id', None):
+        return part_code, article, oem
     try:
         retail = (
             Product.objects.filter(
@@ -4106,7 +4115,9 @@ def enrich_wholesale_catalog_codes(product):
             part_code = product_part_number_value(retail)
         if not article:
             article = product_catalog_article_value(retail)
-    return part_code, article
+        if not oem:
+            oem = product_oem_value(retail)
+    return part_code, article, oem
 
 
 def farpost_export_article(product):

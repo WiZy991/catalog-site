@@ -478,11 +478,37 @@ class PartnerOrderAdmin(admin.ModelAdmin):
     inlines = [PartnerOrderItemInline]
     list_display_links = ['id']
     list_per_page = 50
-    actions = ['export_orders_xls', 'export_order_xls']
+    actions = [
+        'mark_orders_processing',
+        'mark_orders_completed',
+        'mark_orders_cancelled',
+        'export_orders_xls',
+        'export_order_xls',
+    ]
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.select_related('partner').prefetch_related('items__product')
+
+    def _bulk_set_order_status(self, request, queryset, status, label):
+        updated = queryset.exclude(status=status).update(status=status)
+        self.message_user(
+            request,
+            f'Статус «{label}» установлен для заказов: {updated}',
+            messages.SUCCESS if updated else messages.WARNING,
+        )
+
+    def mark_orders_processing(self, request, queryset):
+        self._bulk_set_order_status(request, queryset, 'processing', 'В обработке')
+    mark_orders_processing.short_description = 'В обработку'
+
+    def mark_orders_completed(self, request, queryset):
+        self._bulk_set_order_status(request, queryset, 'completed', 'Завершён')
+    mark_orders_completed.short_description = 'Завершить'
+
+    def mark_orders_cancelled(self, request, queryset):
+        self._bulk_set_order_status(request, queryset, 'cancelled', 'Отменён')
+    mark_orders_cancelled.short_description = 'Отменить'
     
     def export_orders_xls(self, request, queryset):
         """Экспорт выбранных заказов в XLS."""
