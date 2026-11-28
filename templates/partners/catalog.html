@@ -156,48 +156,46 @@
 
     .catalog-categories {
         width: 100%;
-        margin: 0 0 1rem;
+        max-width: 100%;
+        margin: 0 0 1.25rem;
         padding: 0.75rem 0 1rem;
         border-bottom: 1px solid var(--color-gray-200);
+        box-sizing: border-box;
     }
 
     .catalog-categories__row {
-        display: flex;
-        flex-direction: row;
-        flex-wrap: nowrap;
-        gap: 0.5rem;
-        align-items: center;
-        justify-content: flex-start;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 0.6rem;
         width: 100%;
-        overflow-x: auto;
-        overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: thin;
-        padding-bottom: 0.25rem;
+        align-items: stretch;
     }
 
     .catalog-categories__row--sub {
-        margin-top: 0.5rem;
-        padding-top: 0.5rem;
+        margin-top: 0.6rem;
+        padding-top: 0.6rem;
         border-top: 1px dashed var(--color-gray-200);
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     }
 
     .catalog-categories__link {
-        display: inline-flex;
+        display: flex;
         align-items: center;
-        flex: 0 0 auto;
-        width: auto;
-        max-width: none;
-        padding: 0.45rem 0.85rem;
+        justify-content: center;
+        width: 100%;
+        min-height: 42px;
+        padding: 0.55rem 0.75rem;
         border-radius: var(--radius-md);
         border: 1px solid var(--color-gray-200);
         background: var(--color-white);
         color: var(--color-gray-700);
         text-decoration: none;
-        font-size: 0.9rem;
-        line-height: 1.2;
-        white-space: nowrap;
+        font-size: 0.88rem;
+        line-height: 1.25;
+        text-align: center;
+        white-space: normal;
         transition: all var(--transition-fast);
+        box-sizing: border-box;
     }
 
     .catalog-categories__link:hover {
@@ -1647,23 +1645,24 @@
         flex: none !important;
         order: 0 !important;
     }
-    /* Категории строго в один горизонтальный ряд */
+    /* Категории на всю ширину над таблицей */
+    .catalog-categories,
     .catalog-categories__row {
-        display: flex !important;
-        flex-direction: row !important;
-        flex-wrap: nowrap !important;
-        align-items: center !important;
-        justify-content: flex-start !important;
-        gap: 0.5rem !important;
-        overflow-x: auto !important;
         width: 100% !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+    }
+    .catalog-categories__row {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important;
+        gap: 0.6rem !important;
     }
     .catalog-categories__link {
-        display: inline-flex !important;
-        flex: 0 0 auto !important;
-        width: auto !important;
-        max-width: none !important;
-        white-space: nowrap !important;
+        display: flex !important;
+        width: 100% !important;
+        justify-content: center !important;
+        text-align: center !important;
+        white-space: normal !important;
     }
 </style>
 
@@ -1982,37 +1981,7 @@ document.addEventListener('DOMContentLoaded', function() {
             
         </div>
         
-        <!-- Категории над поиском (ТЗ 1.1–1.2) -->
-        <nav class="catalog-categories" aria-label="Категории товаров">
-            <div class="catalog-categories__row">
-                <a href="{% url 'partners:catalog' %}"
-                   class="catalog-categories__link {% if not current_category %}catalog-categories__link--active{% endif %}">
-                    Все товары
-                </a>
-                {% for category in categories %}
-                <a href="{% url 'partners:catalog_category' category.slug %}"
-                   class="catalog-categories__link {% if current_category and current_category.pk == category.pk %}catalog-categories__link--active{% elif current_category and current_category.parent and current_category.parent.pk == category.pk %}catalog-categories__link--active{% endif %}">
-                    {{ category.name }}
-                </a>
-                {% endfor %}
-            </div>
-            {% for category in categories %}
-                {% if category.active_children %}
-                    {% if current_category and current_category.pk == category.pk or current_category.parent_id == category.pk %}
-                    <div class="catalog-categories__row catalog-categories__row--sub">
-                        {% for subcategory in category.active_children %}
-                        <a href="{% url 'partners:catalog_category' subcategory.slug %}"
-                           class="catalog-categories__link {% if current_category and current_category.pk == subcategory.pk %}catalog-categories__link--active{% endif %}">
-                            {{ subcategory.name }}
-                        </a>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
-                {% endif %}
-            {% endfor %}
-        </nav>
-
-        <!-- Поисковая строка и фильтр -->
+        <!-- Поиск и сортировка -->
         <div class="catalog-controls">
             <select class="sort-select" onchange="location = this.value;">
                 <option value="?sort=name{% if search_query %}&q={{ search_query }}{% endif %}" 
@@ -2042,6 +2011,36 @@ document.addEventListener('DOMContentLoaded', function() {
                 </button>
             </form>
         </div>
+
+        <!-- Категории над таблицей на всю ширину (ТЗ рис. 2) -->
+        <nav class="catalog-categories" aria-label="Категории товаров">
+            <div class="catalog-categories__row">
+                <a href="{% url 'partners:catalog' %}"
+                   class="catalog-categories__link {% if not current_category %}catalog-categories__link--active{% endif %}">
+                    Все товары
+                </a>
+                {% for category in categories %}
+                <a href="{% url 'partners:catalog_category' category.slug %}"
+                   class="catalog-categories__link {% if current_category and current_category.pk == category.pk %}catalog-categories__link--active{% elif current_category and current_category.parent and current_category.parent.pk == category.pk %}catalog-categories__link--active{% endif %}">
+                    {{ category.name }}
+                </a>
+                {% endfor %}
+            </div>
+            {% for category in categories %}
+                {% if category.active_children %}
+                    {% if current_category and current_category.pk == category.pk or current_category.parent_id == category.pk %}
+                    <div class="catalog-categories__row catalog-categories__row--sub">
+                        {% for subcategory in category.active_children %}
+                        <a href="{% url 'partners:catalog_category' subcategory.slug %}"
+                           class="catalog-categories__link {% if current_category and current_category.pk == subcategory.pk %}catalog-categories__link--active{% endif %}">
+                            {{ subcategory.name }}
+                        </a>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                {% endif %}
+            {% endfor %}
+        </nav>
         
         <div class="catalog-content-wrapper">
             <!-- Main Content -->
