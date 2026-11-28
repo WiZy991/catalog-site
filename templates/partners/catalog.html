@@ -163,9 +163,17 @@
 
     .catalog-categories__row {
         display: flex;
-        flex-wrap: wrap;
+        flex-direction: row;
+        flex-wrap: nowrap;
         gap: 0.5rem;
         align-items: center;
+        justify-content: flex-start;
+        width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+        padding-bottom: 0.25rem;
     }
 
     .catalog-categories__row--sub {
@@ -177,6 +185,9 @@
     .catalog-categories__link {
         display: inline-flex;
         align-items: center;
+        flex: 0 0 auto;
+        width: auto;
+        max-width: none;
         padding: 0.45rem 0.85rem;
         border-radius: var(--radius-md);
         border: 1px solid var(--color-gray-200);
@@ -1635,6 +1646,24 @@
         max-width: 100% !important;
         flex: none !important;
         order: 0 !important;
+    }
+    /* Категории строго в один горизонтальный ряд */
+    .catalog-categories__row {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 0.5rem !important;
+        overflow-x: auto !important;
+        width: 100% !important;
+    }
+    .catalog-categories__link {
+        display: inline-flex !important;
+        flex: 0 0 auto !important;
+        width: auto !important;
+        max-width: none !important;
+        white-space: nowrap !important;
     }
 </style>
 
