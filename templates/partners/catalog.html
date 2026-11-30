@@ -144,8 +144,8 @@
     .catalog-page .container {
         max-width: 100% !important;
         width: 100% !important;
-        padding-left: 1rem;
-        padding-right: 1rem;
+        padding-left: 1.5rem;
+        padding-right: 1.5rem;
     }
     
     .catalog-content-wrapper {
@@ -474,6 +474,7 @@
         width: 100%;
         max-width: 100%;
         margin: 0;
+        padding: 0 0.35rem;
     }
     
     .products-table {
@@ -625,51 +626,54 @@
     
     .products-table th:nth-child(1),
     .products-table td:nth-child(1) { 
-        width: 9%;
-        min-width: 100px;
-        max-width: 130px;
+        width: 11%;
+        min-width: 110px;
+        max-width: 150px;
+        padding-left: 1rem !important;
     } /* Номер производителя */
     
     .products-table th:nth-child(2),
     .products-table td:nth-child(2) { 
-        width: 9%;
+        width: 11%;
         min-width: 100px;
-        max-width: 130px;
+        max-width: 140px;
     } /* OEM */
 
     .products-table th:nth-child(3),
     .products-table td:nth-child(3) {
-        width: 9%;
-        min-width: 100px;
+        width: 10%;
+        min-width: 95px;
         max-width: 130px;
     } /* Артикул */
     
     .products-table th:nth-child(4),
     .products-table td:nth-child(4) { 
-        width: 26%;
-        min-width: 220px;
+        width: 38%;
+        min-width: 240px;
     } /* Наименование */
     
     .products-table th:nth-child(5),
     .products-table td:nth-child(5) { 
-        width: 8%;
-        min-width: 72px;
+        width: 7%;
+        min-width: 70px;
         max-width: 90px;
     } /* Наличие */
     
     .products-table th:nth-child(6),
     .products-table td:nth-child(6) { 
-        width: 8%;
-        min-width: 80px;
-        max-width: 100px;
-        padding-right: 0.2rem !important;
+        width: 7%;
+        min-width: 70px;
+        max-width: 95px;
+        padding-right: 0.25rem !important;
     } /* Цена */
     
     .products-table th:nth-child(7),
     .products-table td:nth-child(7) { 
-        width: 20%;
-        min-width: 190px;
-        padding-left: 0.3rem !important;
+        width: 12%;
+        min-width: 118px;
+        max-width: 140px;
+        padding-left: 0.25rem !important;
+        padding-right: 0.5rem !important;
     } /* Количество + Заказ */
     
     /* Выравнивание колонки Количество по верху - ПРИНУДИТЕЛЬНО */
@@ -699,7 +703,8 @@
         padding-top: 0 !important;
         padding-bottom: 0 !important;
         width: 100%;
-        max-width: 100%;
+        max-width: 118px;
+        gap: 0.3rem;
     }
     
     /* Убираем все отступы сверху для элементов в колонке */
@@ -886,17 +891,18 @@
     .quantity-control-wrapper {
         display: flex;
         flex-direction: column;
-        gap: 0.5rem;
+        gap: 0.3rem;
         align-items: center;
         width: 100%;
+        max-width: 118px;
     }
     
     .quantity-control {
         display: flex;
         align-items: center;
-        gap: 0.3rem;
+        gap: 0.25rem;
         justify-content: center;
-        width: 100%;
+        width: auto;
     }
     
     .quantity-btn {
@@ -1327,38 +1333,40 @@
         
         .products-table th:nth-child(1),
         .products-table td:nth-child(1) { 
-            width: 7%; 
-            min-width: 60px; 
+            width: 11%; 
+            min-width: 90px;
+            padding-left: 0.75rem !important;
         }
         .products-table th:nth-child(2),
         .products-table td:nth-child(2) { 
-            width: 9%; 
+            width: 11%; 
             min-width: 80px; 
         }
         .products-table th:nth-child(3),
         .products-table td:nth-child(3) {
-            width: 9%;
-            min-width: 80px;
+            width: 10%;
+            min-width: 75px;
         }
         .products-table th:nth-child(4),
         .products-table td:nth-child(4) { 
-            width: 24%; 
+            width: 34%; 
             min-width: 160px; 
         }
         .products-table th:nth-child(5),
         .products-table td:nth-child(5) { 
-            width: 13%; 
-            min-width: 90px; 
+            width: 8%; 
+            min-width: 70px; 
         }
         .products-table th:nth-child(6),
         .products-table td:nth-child(6) { 
-            width: 10%; 
-            min-width: 80px; 
+            width: 8%; 
+            min-width: 70px; 
         }
         .products-table th:nth-child(7),
         .products-table td:nth-child(7) { 
-            width: 32%; 
-            min-width: 220px;
+            width: 14%; 
+            min-width: 120px;
+            max-width: 140px;
             vertical-align: top !important;
             text-align: center !important;
         }
@@ -1647,13 +1655,14 @@
         }
         .products-table th:nth-child(6),
         .products-table td:nth-child(6) { 
-            width: 10%; 
-            min-width: 75px; 
+            width: 8%; 
+            min-width: 65px; 
         }
         .products-table th:nth-child(7),
         .products-table td:nth-child(7) { 
-            width: 32%; 
-            min-width: 200px;
+            width: 14%; 
+            min-width: 118px;
+            max-width: 140px;
             text-align: center !important;
         }
         
@@ -1748,6 +1757,31 @@
         justify-content: center !important;
         text-align: center !important;
         white-space: normal !important;
+    }
+
+    /* Компактная таблица: узкое «Количество», отступ слева у номера */
+    .products-table th:nth-child(1),
+    .products-table td:nth-child(1) {
+        padding-left: 1rem !important;
+    }
+    .products-table th:nth-child(7),
+    .products-table td:nth-child(7),
+    .products-table__quantity {
+        width: 12% !important;
+        min-width: 118px !important;
+        max-width: 140px !important;
+    }
+    .products-table th:nth-child(4),
+    .products-table td:nth-child(4),
+    .products-table__description {
+        width: 38% !important;
+    }
+    .quantity-control-wrapper {
+        max-width: 118px !important;
+    }
+    .add-to-cart-btn {
+        max-width: 118px !important;
+        width: 100% !important;
     }
 </style>
 
