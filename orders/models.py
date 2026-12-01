@@ -51,9 +51,15 @@ class OrderItem(models.Model):
         verbose_name_plural = 'Товары в заказе'
     
     def __str__(self):
-        return f'{self.product.name} x{self.quantity}'
+        try:
+            name = self.product.name
+        except Product.DoesNotExist:
+            name = 'товар удалён'
+        return f'{name} x{self.quantity}'
     
     def get_total(self):
         """Подсчёт стоимости товара в заказе."""
+        if self.price is None:
+            return 0
         return self.price * self.quantity
 

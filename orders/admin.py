@@ -1,5 +1,4 @@
 from django.contrib import admin
-from django.utils.html import format_html
 from .models import Order, OrderItem
 
 
@@ -8,8 +7,15 @@ class OrderItemInline(admin.TabularInline):
     model = OrderItem
     readonly_fields = ['product', 'quantity', 'price', 'get_total']
     extra = 0
-    
+
+    def has_add_permission(self, request, obj=None):
+        # Все поля только для чтения: пустая форма «добавить ещё»
+        # всё равно рендерится и падает на price=None в get_total().
+        return False
+
     def get_total(self, obj):
+        if not getattr(obj, 'pk', None) or obj.price is None:
+            return '—'
         return f'{obj.get_total()} руб.'
     get_total.short_description = 'Сумма'
 
