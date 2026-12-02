@@ -605,17 +605,6 @@ class ProductImage(models.Model):
             return self.image.url
         return None
 
-    @property
-    def card_url(self):
-        """Превью для сетки каталога. Исходный файл остаётся на месте."""
-        from .thumbnails import card_image_url
-        url = card_image_url(self.image)
-        if url:
-            return url
-        if self.image:
-            return self.image.url
-        return ''
-
 
 class Brand(models.Model):
     """Бренды товаров."""

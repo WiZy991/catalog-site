@@ -73,37 +73,38 @@ function initMobileMenu() {
  * Lazy loading for images
  */
 function initLazyLoading() {
-    if ('loading' in HTMLImageElement.prototype) {
-        // Native lazy loading supported
-        const images = document.querySelectorAll('img[loading="lazy"]');
-        images.forEach(function(img) {
-            if (img.dataset.src) {
-                img.src = img.dataset.src;
-            }
-        });
-    } else {
-        // Fallback for older browsers
-        const lazyImages = document.querySelectorAll('img[loading="lazy"]');
-        
-        if ('IntersectionObserver' in window) {
-            const imageObserver = new IntersectionObserver(function(entries, observer) {
-                entries.forEach(function(entry) {
-                    if (entry.isIntersecting) {
-                        const img = entry.target;
-                        if (img.dataset.src) {
-                            img.src = img.dataset.src;
-                        }
-                        img.classList.add('loaded');
-                        observer.unobserve(img);
-                    }
-                });
-            });
-            
-            lazyImages.forEach(function(img) {
-                imageObserver.observe(img);
-            });
-        }
+    const images = document.querySelectorAll('img.js-lazy[data-src]');
+    if (!images.length) {
+        return;
     }
+
+    const loadImage = function(img) {
+        if (!img.dataset.src) {
+            return;
+        }
+        img.src = img.dataset.src;
+        img.removeAttribute('data-src');
+        img.classList.add('is-loaded');
+    };
+
+    if (!('IntersectionObserver' in window)) {
+        images.forEach(loadImage);
+        return;
+    }
+
+    const imageObserver = new IntersectionObserver(function(entries, observer) {
+        entries.forEach(function(entry) {
+            if (!entry.isIntersecting) {
+                return;
+            }
+            loadImage(entry.target);
+            observer.unobserve(entry.target);
+        });
+    }, { rootMargin: '200px 0px' });
+
+    images.forEach(function(img) {
+        imageObserver.observe(img);
+    });
 }
 
 /**
@@ -159,6 +160,7 @@ function filterProducts(page) {
     })
     .then(function(data) {
         productsGrid.innerHTML = data.html;
+        initLazyLoading();
         initCart();
         applyCartStatesFromStorage();
         updateCartCount();

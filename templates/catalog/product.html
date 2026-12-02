@@ -193,6 +193,7 @@
                     {% with main_image=product.get_main_image %}
                     {% if main_image %}
                     <img src="{{ main_image.image.url }}" alt="{{ main_image.alt|default:product.name }}" id="mainImage" class="product-gallery__image"
+                         fetchpriority="high" decoding="async"
                          onclick="onesimusOpenImageModal(this.src, this.alt)">
                     {% else %}
                     <div class="product-gallery__placeholder">
@@ -209,7 +210,7 @@
                     <button class="product-gallery__thumb {% if forloop.first %}is-active{% endif %}" 
                             data-image="{{ image.image.url }}"
                             data-alt="{{ image.alt|default:product.name }}">
-                        <img src="{{ image.card_url }}" alt="{{ image.alt }}" loading="lazy" decoding="async" width="96" height="72">
+                        <img class="js-lazy" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="{{ image.image.url }}" alt="{{ image.alt }}" decoding="async" width="96" height="72">
                     </button>
                     {% endfor %}
                 </div>
