@@ -179,8 +179,23 @@ def _qty_text(raw: Optional[str]) -> Optional[int]:
         return None
 
 
+def _direct_offer_quantity(offer_elem: ET.Element) -> Tuple[int, bool]:
+    """Только <Количество> самого предложения, без вложенных характеристик и цен."""
+    total = 0
+    found = False
+    for child in list(offer_elem):
+        if _local_tag(child.tag) != 'Количество':
+            continue
+        parsed = _qty_text(child.text)
+        if parsed is None:
+            continue
+        total += parsed
+        found = True
+    return total, found
+
+
 def _tag_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> Tuple[int, bool]:
-    """Сумма всех <Количество>, как в рабочем обмене."""
+    """Сумма всех <Количество>, если у предложения нет своего тега."""
     total = 0
     found = False
     for elem in _iter_named(offer_elem, 'Количество', namespace):
@@ -204,7 +219,10 @@ def _warehouse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int
 
 
 def _parse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int:
-    """Прежний приоритет: сумма <Количество>, склад только если её нет или она нулевая."""
+    """Остаток предложения. Ноль в его собственном <Количество> не добивается вложенными числами."""
+    direct_total, direct_found = _direct_offer_quantity(offer_elem)
+    if direct_found:
+        return max(direct_total, 0)
     tag_total, tag_found = _tag_quantity(offer_elem, namespace)
     warehouse_total = _warehouse_quantity(offer_elem, namespace)
     if tag_total > 0:
