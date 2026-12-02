@@ -131,6 +131,124 @@ SUPPORT_ZIP = getattr(settings, 'ONE_C_SUPPORT_ZIP', True)
 # Создаем директорию для обмена, если её нет
 os.makedirs(EXCHANGE_DIR, exist_ok=True)
 
+# SQLite: лимит переменных в одном SQL (historically 999). Чаним IN/UPDATE по PK.
+_SQLITE_IN_CHUNK = 400
+
+
+def _chunked_pk_update(pks, **update_fields) -> int:
+    """UPDATE Product по pk чанками — без 'too many SQL variables' на SQLite."""
+    pks = list(pks)
+    if not pks:
+        return 0
+    total = 0
+    for i in range(0, len(pks), _SQLITE_IN_CHUNK):
+        chunk = pks[i:i + _SQLITE_IN_CHUNK]
+        total += Product.objects.filter(pk__in=chunk).update(**update_fields)
+    return total
+
+
+def _exchange_id_matches(external_id: str, ids_in_exchange: set, id_suffixes: set) -> bool:
+    """Сопоставление external_id сайта с Ид из offers (полный / суффикс после #)."""
+    ext = (external_id or '').strip()
+    if not ext:
+        return False
+    if ext in ids_in_exchange:
+        return True
+    if ext in id_suffixes:
+        return True
+    if '#' in ext:
+        _base, suffix = ext.split('#', 1)
+        if suffix and suffix in id_suffixes:
+            return True
+        if suffix and suffix in ids_in_exchange:
+            return True
+    return False
+
+
+def _zero_stale_stock_not_in_exchange(
+    catalog_type: str,
+    *,
+    ids_in_exchange=None,
+    updated_pks=None,
+    min_exchange_ids: int = 50,
+    min_ratio_of_stock: float = 0.25,
+    source: str = 'offers',
+) -> int:
+    """
+    Обнуляет quantity у 1С-товаров с остатком, которых нет в текущем offers.
+
+    Сравнение в Python + UPDATE чанками по PK — иначе SQLite падает на огромном
+    exclude(external_id__in=...), и «пропавшие» SKU остаются с старым остатком.
+
+    Safety: если набор id слишком мал относительно текущего in-stock — не трогаем
+    (неполный offers / обрыв выгрузки).
+    """
+    ids_in_exchange = set(ids_in_exchange or ())
+    updated_pks = set(updated_pks or ())
+
+    if len(ids_in_exchange) < min_exchange_ids and len(updated_pks) < min_exchange_ids:
+        logger.warning(
+            f"⚠ {source}: мало данных для {catalog_type} "
+            f"(ids={len(ids_in_exchange)}, pks={len(updated_pks)} < {min_exchange_ids}) "
+            f"— пропускаем обнуление отсутствующих"
+        )
+        return 0
+
+    in_stock_count = Product.objects.filter(
+        catalog_type=catalog_type,
+        quantity__gt=0,
+        external_id__isnull=False,
+    ).exclude(external_id='').count()
+
+    exchange_size = max(len(ids_in_exchange), len(updated_pks))
+    if in_stock_count > 0 and exchange_size < max(
+        min_exchange_ids, int(in_stock_count * min_ratio_of_stock)
+    ):
+        logger.warning(
+            f"⚠ {source}: набор для {catalog_type} похож на неполный "
+            f"(exchange={exchange_size}, in_stock={in_stock_count}, "
+            f"ratio_floor={min_ratio_of_stock}) — пропускаем обнуление"
+        )
+        return 0
+
+    id_suffixes = {
+        eid.split('#', 1)[1]
+        for eid in ids_in_exchange
+        if isinstance(eid, str) and '#' in eid and eid.split('#', 1)[1]
+    }
+
+    to_zero = []
+    qs = (
+        Product.objects.filter(
+            catalog_type=catalog_type,
+            quantity__gt=0,
+            external_id__isnull=False,
+        )
+        .exclude(external_id='')
+        .only('pk', 'external_id')
+    )
+    for product in qs.iterator(chunk_size=500):
+        if product.pk in updated_pks:
+            continue
+        if _exchange_id_matches(product.external_id, ids_in_exchange, id_suffixes):
+            continue
+        to_zero.append(product.pk)
+
+    if not to_zero:
+        return 0
+
+    updated = _chunked_pk_update(
+        to_zero,
+        quantity=0,
+        is_active=True,
+        availability='out_of_stock',
+    )
+    logger.info(
+        f"✓ {source}: обнулён остаток у {updated} товаров {catalog_type} "
+        f"(нет в текущем exchange; candidates={len(to_zero)})"
+    )
+    return updated
+
 
 def _clear_1c_products_inline(*, catalog_type: str = 'all') -> dict:
     """
@@ -1186,97 +1304,67 @@ def process_commerceml_file(file_path, filename, request=None):
                 processed_count = catalog_results.get('processed', 0)
                 errors_count = len(catalog_results.get('errors', []))
                 
-                # ВАЖНО: Объединяем processed_external_ids из import.xml и offers.xml
-                # Товары из offers.xml тоже должны учитываться при логике скрытия
-                # Это критично, потому что:
-                # - import.xml содержит информацию о товарах (названия, характеристики)
-                # - offers.xml содержит цены и количества
-                # - Оба файла обрабатываются параллельно, и товары должны быть видны, если они есть хотя бы в одном из них
+                # Остатки: источник истины — offers. Import содержит и нулевые позиции,
+                # поэтому union(import∪offers) оставлял «призраков» с старым qty.
+                # Если offers в этом же request уже обработан — обнуляем только по offers.
                 import_ids_count = len(processed_external_ids)
-                processed_articles = set()
+                offers_ids = set()
+                offers_pks = set()
                 if request and hasattr(request, '_offers_processed_external_ids'):
-                    offers_ids = request._offers_processed_external_ids.get(current_catalog_type, set())
-                    if offers_ids:
-                        processed_external_ids = processed_external_ids.union(offers_ids)
-                        logger.info(f"✓ Объединено {len(offers_ids)} external_id из offers.xml с {import_ids_count} из import.xml для каталога {current_catalog_type} (всего: {len(processed_external_ids)})")
-                    else:
-                        logger.info(f"⚠ Нет external_id из offers.xml для каталога {current_catalog_type} (возможно, offers.xml еще не обработан)")
-                else:
-                    logger.info(f"⚠ Нет сохраненных external_id из offers.xml (request=None или offers.xml не обработан)")
-                if request and hasattr(request, '_offers_processed_articles'):
-                    processed_articles = set(
-                        request._offers_processed_articles.get(current_catalog_type, set())
+                    offers_ids = set(
+                        request._offers_processed_external_ids.get(current_catalog_type, set()) or ()
                     )
-                
-                # ВАЖНО: Скрываем товары, если есть валидный набор external_id для текущего каталога
-                # (из import + offers), и если количество ошибок не слишком большое
-                # (более 50% ошибок - не скрываем товары для безопасности).
-                # Это предотвращает скрытие всех товаров, если в обмене не было товаров для этого типа каталога
-                # или если было много ошибок обработки (например, "database is locked")
+                    if offers_ids:
+                        logger.info(
+                            f"✓ import: для остатков {current_catalog_type} берём "
+                            f"{len(offers_ids)} id из offers (import ids={import_ids_count} не защищают qty)"
+                        )
+                    else:
+                        logger.info(
+                            f"⚠ Нет external_id из offers для {current_catalog_type} "
+                            f"(offers ещё не в этом request) — обнуление по import ids"
+                        )
+                else:
+                    logger.info(
+                        "⚠ Нет сохранённых offers id (request=None) — обнуление по import ids"
+                    )
+                if request and hasattr(request, '_offers_processed_pks'):
+                    offers_pks = set(
+                        request._offers_processed_pks.get(current_catalog_type, set()) or ()
+                    )
+
+                ids_for_stock = offers_ids if offers_ids else set(processed_external_ids)
+                pks_for_stock = offers_pks if offers_pks else set()
+
                 total_attempts = processed_count + errors_count
                 error_rate = errors_count / total_attempts if total_attempts > 0 else 0
-                effective_ids_count = len(processed_external_ids)
-                
-                if processed_external_ids and effective_ids_count > 0 and error_rate < 0.5:
-                    # Ищем товары, которые:
-                    # 1. Имеют external_id (были импортированы из 1С)
-                    # 2. Принадлежат к текущему типу каталога (retail или wholesale)
-                    # 3. Их external_id нет в списке обработанных ИЗ ТЕКУЩЕГО ОБМЕНА
-                    # ВАЖНО: Для вашего случая нужно, чтобы на сайте оставались ТОЛЬКО товары,
-                    # которые пришли в текущем обмене. Поэтому НЕ смотрим на price/quantity,
-                    # а скрываем все товары, которых нет в processed_external_ids.
-                    products_to_hide = Product.objects.filter(
-                        catalog_type=current_catalog_type,
-                        external_id__isnull=False,
-                        external_id__gt=''
-                    ).exclude(external_id__in=processed_external_ids)
-                    if processed_articles:
-                        art_list = list(processed_articles)
-                        art_lower = [a.lower() for a in art_list]
-                        products_to_hide = products_to_hide.exclude(
-                            Q(article__in=art_list) | Q(supplier_article__in=art_list)
-                        ).exclude(
-                            Q(article__in=art_lower) | Q(supplier_article__in=art_lower)
-                        )
-                    
-                    deleted_count = products_to_hide.count()
-                    if deleted_count > 0:
-                        logger.info(
-                            f"Найдено {deleted_count} товаров в каталоге {current_catalog_type}, "
-                            f"external_id которых НЕТ в текущем обмене (итого обработано: {len(processed_external_ids)}). "
-                            f"Скрываем их, чтобы на сайте показывались ТОЛЬКО товары из последнего XML."
-                        )
-                        # Логируем первые 5 для отладки
-                        for product in products_to_hide[:5]:
-                            if current_catalog_type == 'wholesale':
-                                price_val = product.wholesale_price or 0
-                            else:
-                                price_val = product.price or 0
-                            logger.info(
-                                f"  Скрываем (нет в текущем обмене): {product.name[:50]} "
-                                f"(external_id={product.external_id}, article={product.article}, "
-                                f"price={price_val}, quantity={product.quantity})"
-                            )
-                        
-                        # Нет в offers: показываем на сайте как «нет в наличии», qty=0 (не уходит на Farpost)
-                        products_to_hide.update(
-                            quantity=0,
-                            is_active=True,
-                            availability='out_of_stock',
-                        )
-                        logger.info(
-                            f"✓ Отмечено как нет в наличии в каталоге {current_catalog_type}: {deleted_count} "
-                            f"(external_id НЕ входят в список из текущего обмена)"
-                        )
+
+                if ids_for_stock and error_rate < 0.5:
+                    deleted_count = _zero_stale_stock_not_in_exchange(
+                        current_catalog_type,
+                        ids_in_exchange=ids_for_stock,
+                        updated_pks=pks_for_stock,
+                        min_exchange_ids=getattr(settings, 'ONE_C_HIDE_MIN_EXCHANGE_IDS', 50),
+                        min_ratio_of_stock=getattr(settings, 'ONE_C_HIDE_MIN_RATIO_OF_STOCK', 0.25),
+                        source='import/offers',
+                    )
+                    if deleted_count:
                         total_deleted += deleted_count
-                        # Обновляем результаты для текущего каталога
                         results[current_catalog_type]['deleted'] = deleted_count
 
-                    reactivated = Product.objects.filter(
-                        catalog_type=current_catalog_type,
-                        external_id__in=processed_external_ids,
-                        is_active=False,
-                    ).update(is_active=True)
+                    # Реактивация позиций из текущего набора (чанками).
+                    reactivated = 0
+                    if pks_for_stock:
+                        reactivated = _chunked_pk_update(pks_for_stock, is_active=True)
+                    else:
+                        id_list = list(ids_for_stock)
+                        for i in range(0, len(id_list), _SQLITE_IN_CHUNK):
+                            chunk = id_list[i:i + _SQLITE_IN_CHUNK]
+                            reactivated += Product.objects.filter(
+                                catalog_type=current_catalog_type,
+                                external_id__in=chunk,
+                                is_active=False,
+                            ).update(is_active=True)
                     if reactivated:
                         logger.info(
                             f"✓ Повторно активировано {reactivated} товаров в каталоге "
@@ -1284,19 +1372,20 @@ def process_commerceml_file(file_path, filename, request=None):
                         )
                     if deleted_count == 0:
                         logger.info(
-                            f"Все товары из 1С присутствуют в текущем обмене для каталога {current_catalog_type} "
-                            f"(по external_id) - скрывать нечего"
+                            f"Все товары с остатком присутствуют в текущем обмене для каталога "
+                            f"{current_catalog_type} - обнулять нечего"
                         )
-                elif effective_ids_count == 0:
-                    logger.warning(
-                        f"⚠ В обмене нет external_id для каталога {current_catalog_type} "
-                        f"(processed_count={processed_count}) - НЕ скрываем товары "
-                        f"(предотвращает случайное скрытие всех товаров)"
-                    )
                 elif error_rate >= 0.5:
-                    logger.warning(f"⚠ Слишком много ошибок обработки для каталога {current_catalog_type} (ошибок: {errors_count}, обработано: {processed_count}, процент ошибок: {error_rate*100:.1f}%) - НЕ скрываем товары для безопасности (могут быть пропущены из-за ошибок)")
+                    logger.warning(
+                        f"⚠ Слишком много ошибок для каталога {current_catalog_type} "
+                        f"(ошибок: {errors_count}, обработано: {processed_count}, "
+                        f"{error_rate*100:.1f}%) — НЕ обнуляем отсутствующие"
+                    )
                 else:
-                    logger.warning(f"⚠ В обмене нет товаров с external_id для каталога {current_catalog_type} - невозможно определить удаленные товары")
+                    logger.warning(
+                        f"⚠ Нет external_id для обнуления в каталоге {current_catalog_type} "
+                        f"(processed_count={processed_count})"
+                    )
         elif not should_hide_products:
             logger.info(f"Файл не изменился или обработка через скрипт - НЕ скрываем товары")
         
@@ -2103,6 +2192,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
             'updated': 0,
             'errors': [],
             'processed_external_ids': set(),
+            'processed_pks': set(),
             'processed_articles': set(),
             'articles_with_stock': set(),
         },
@@ -2112,6 +2202,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
             'updated': 0,
             'errors': [],
             'processed_external_ids': set(),
+            'processed_pks': set(),
             'processed_articles': set(),
             'articles_with_stock': set(),
         },
@@ -2485,6 +2576,8 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
 
                 stats[catalog_type]['processed'] += 1
                 stats[catalog_type]['processed_external_ids'].add(product_id)
+                if product.pk:
+                    stats[catalog_type]['processed_pks'].add(product.pk)
                 for art_key in (article, supplier_article):
                     if art_key and str(art_key).strip():
                         art_norm = str(art_key).strip().upper()
@@ -2496,108 +2589,116 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
 
     if request:
         if not hasattr(request, '_offers_processed_external_ids'):
-            request._offers_processed_external_ids = {}
-        request._offers_processed_external_ids['retail'] = stats['retail']['processed_external_ids']
-        request._offers_processed_external_ids['wholesale'] = stats['wholesale']['processed_external_ids']
+            request._offers_processed_external_ids = {'retail': set(), 'wholesale': set()}
+        # Накапливаем между несколькими offers-файлами в одном запросе (не затираем).
+        for ct in ('retail', 'wholesale'):
+            prev = set(request._offers_processed_external_ids.get(ct) or ())
+            request._offers_processed_external_ids[ct] = prev | set(
+                stats[ct]['processed_external_ids']
+            )
+        if not hasattr(request, '_offers_processed_pks'):
+            request._offers_processed_pks = {'retail': set(), 'wholesale': set()}
+        for ct in ('retail', 'wholesale'):
+            prev = set(request._offers_processed_pks.get(ct) or ())
+            request._offers_processed_pks[ct] = prev | set(stats[ct].get('processed_pks') or ())
         if not hasattr(request, '_offers_processed_articles'):
-            request._offers_processed_articles = {}
-        request._offers_processed_articles['retail'] = stats['retail']['processed_articles']
-        request._offers_processed_articles['wholesale'] = stats['wholesale']['processed_articles']
+            request._offers_processed_articles = {'retail': set(), 'wholesale': set()}
+        for ct in ('retail', 'wholesale'):
+            prev = set(request._offers_processed_articles.get(ct) or ())
+            request._offers_processed_articles[ct] = prev | set(
+                stats[ct].get('processed_articles') or ()
+            )
 
-    # Скрываем товары, которых нет в текущем offers-файле.
+    # Обнуляем остаток у товаров, которых нет в текущем offers-файле.
+    # 1С часто не присылает qty=0 вовсе — без этого шага на сайте остаются «призраки».
     if getattr(settings, 'ONE_C_HIDE_MISSING_PRODUCTS', False):
         for catalog_type in ('retail', 'wholesale'):
             ids_in_exchange = set(stats[catalog_type]['processed_external_ids'])
+            updated_pks = set(stats[catalog_type].get('processed_pks', set()))
             articles_in_exchange = set(stats[catalog_type].get('processed_articles', set()))
-            # Артикул защищает карточку от скрытия только если в этом файле по нему есть остаток.
-            # Нулевые 04669A и похожие больше не остаются на сайте из-за старой копии.
             articles_with_stock = set(stats[catalog_type].get('articles_with_stock', set()))
             processed_count = stats[catalog_type]['processed']
             errors_count = len(stats[catalog_type]['errors'])
             total_attempts = processed_count + errors_count
             error_rate = errors_count / total_attempts if total_attempts > 0 else 0
 
-            if not ids_in_exchange:
+            if not ids_in_exchange and not updated_pks:
                 logger.warning(
-                    f"⚠ offers.xml: нет external_id для {catalog_type} "
-                    f"(processed={processed_count}, errors={errors_count}) — пропускаем скрытие"
+                    f"⚠ offers.xml: нет external_id/pk для {catalog_type} "
+                    f"(processed={processed_count}, errors={errors_count}) — пропускаем обнуление"
                 )
                 continue
             if error_rate >= 0.5:
                 logger.warning(
                     f"⚠ offers.xml: слишком много ошибок для {catalog_type} "
-                    f"({error_rate*100:.1f}%) — пропускаем скрытие"
+                    f"({error_rate*100:.1f}%) — пропускаем обнуление"
                 )
                 continue
 
-            products_to_hide = Product.objects.filter(
-                catalog_type=catalog_type,
-                external_id__isnull=False,
-                external_id__gt='',
-                is_active=True,
-            ).exclude(external_id__in=ids_in_exchange)
-            if articles_with_stock:
-                art_list = list(articles_with_stock)
-                art_lower = [a.lower() for a in art_list]
-                products_to_hide = products_to_hide.exclude(
-                    Q(article__in=art_list) | Q(supplier_article__in=art_list)
-                ).exclude(
-                    Q(article__in=art_lower) | Q(supplier_article__in=art_lower)
-                )
-            hidden_count = products_to_hide.count()
+            hidden_count = _zero_stale_stock_not_in_exchange(
+                catalog_type,
+                ids_in_exchange=ids_in_exchange,
+                updated_pks=updated_pks,
+                min_exchange_ids=getattr(settings, 'ONE_C_HIDE_MIN_EXCHANGE_IDS', 50),
+                min_ratio_of_stock=getattr(settings, 'ONE_C_HIDE_MIN_RATIO_OF_STOCK', 0.25),
+                source='offers.xml',
+            )
             if hidden_count:
-                products_to_hide.update(
-                    quantity=0,
-                    is_active=True,
-                    availability='out_of_stock',
-                )
-                logger.info(
-                    f"✓ offers.xml: нет в наличии {hidden_count} товаров в каталоге {catalog_type}, "
-                    f"которых нет в текущем exchange"
-                )
                 stats[catalog_type]['deleted'] = hidden_count
 
-            # Safety net: позиции из текущего обмена с остатком должны быть активны.
-            reactivated = Product.objects.filter(
-                catalog_type=catalog_type,
-                external_id__in=ids_in_exchange,
-                is_active=False,
-            ).update(is_active=True)
+            # Safety net: позиции из текущего обмена должны быть активны (чанками).
+            if updated_pks:
+                reactivated = _chunked_pk_update(updated_pks, is_active=True)
+            else:
+                reactivated = 0
+                # Fallback: реактивация по id чанками (без огромного одного IN).
+                id_list = list(ids_in_exchange)
+                for i in range(0, len(id_list), _SQLITE_IN_CHUNK):
+                    chunk = id_list[i:i + _SQLITE_IN_CHUNK]
+                    reactivated += Product.objects.filter(
+                        catalog_type=catalog_type,
+                        external_id__in=chunk,
+                        is_active=False,
+                    ).update(is_active=True)
             if reactivated:
                 logger.info(
                     f"✓ offers.xml: повторно активировано {reactivated} товаров "
-                    f"в каталоге {catalog_type} (есть в exchange и qty>0)"
+                    f"в каталоге {catalog_type} (есть в exchange)"
                 )
 
-            # Дополнительно скрываем "старые хвосты" без external_id по артикулу.
-            # Это покрывает исторические карточки, которые не попадают под скрытие по external_id.
+            # Хвосты без external_id: обнуляем, если артикула нет среди позиций с остатком.
             if articles_in_exchange:
+                protect = {a.upper() for a in articles_with_stock} if articles_with_stock else set()
+                stale_pks = []
                 products_no_external = Product.objects.filter(
                     catalog_type=catalog_type,
-                    is_active=True,
+                    quantity__gt=0,
                 ).filter(
                     Q(external_id__isnull=True) | Q(external_id='')
                 ).exclude(
                     article__isnull=True
                 ).exclude(
                     article=''
+                ).only('pk', 'article', 'supplier_article')
+                for product in products_no_external.iterator(chunk_size=500):
+                    arts = {
+                        str(product.article or '').strip().upper(),
+                        str(product.supplier_article or '').strip().upper(),
+                    }
+                    arts.discard('')
+                    if arts & protect:
+                        continue
+                    stale_pks.append(product.pk)
+                stale_count = _chunked_pk_update(
+                    stale_pks,
+                    quantity=0,
+                    is_active=True,
+                    availability='out_of_stock',
                 )
-                protect_articles = articles_with_stock or set()
-                stale_by_article = products_no_external.exclude(
-                    article__in=protect_articles
-                ).exclude(
-                    article__in=[a.lower() for a in protect_articles]
-                )
-                stale_count = stale_by_article.count()
                 if stale_count:
-                    stale_by_article.update(
-                        quantity=0,
-                        is_active=True,
-                        availability='out_of_stock',
-                    )
                     logger.info(
-                        f"✓ offers.xml: нет в наличии {stale_count} товаров без external_id "
-                        f"в каталоге {catalog_type} (по отсутствию артикула в текущем exchange)"
+                        f"✓ offers.xml: обнулён остаток у {stale_count} товаров без external_id "
+                        f"в каталоге {catalog_type}"
                     )
                     stats[catalog_type]['deleted'] = stats[catalog_type].get('deleted', 0) + stale_count
 

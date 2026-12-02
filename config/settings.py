@@ -185,6 +185,10 @@ ONE_C_SUPPORT_ZIP = True  # Поддержка ZIP сжатия
 # Если 1С присылает полный каталог — включайте, чтобы удаление в 1С отражалось на сайте.
 # Если нужно поведение "только добавлять/обновлять, ничего не скрывать" — выключите (False).
 ONE_C_HIDE_MISSING_PRODUCTS = True
+# Safety для обнуления «пропавших» из offers: минимум id и доля от текущего in-stock.
+# Защита от неполной выгрузки (обрыв, тестовый файл) — иначе можно обнулить весь каталог.
+ONE_C_HIDE_MIN_EXCHANGE_IDS = 50
+ONE_C_HIDE_MIN_RATIO_OF_STOCK = 0.25
 
 # Site info (for SEO and templates)
 SITE_NAME = 'Onesimus'
