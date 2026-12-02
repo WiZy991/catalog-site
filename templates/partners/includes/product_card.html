@@ -4,7 +4,7 @@
             <div class="product-card__image">
                 {% with main_image=product.get_main_image %}
                 {% if main_image %}
-                <img src="{{ main_image.image.url }}" alt="{{ main_image.alt|default:product.name }}" loading="lazy" itemprop="image">
+                <img src="{{ main_image.card_url }}" alt="{{ main_image.alt|default:product.name }}" loading="lazy" decoding="async" width="480" height="360" itemprop="image">
                 {% else %}
                 <div class="product-card__placeholder">
                     <i class="bi bi-image"></i>

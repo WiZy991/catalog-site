@@ -283,24 +283,21 @@ class Product(models.Model):
     def get_main_image(self):
         """Получить главное изображение товара.
         Для оптовых товаров без собственных фото берём фото из розничного аналога.
+        Список images.all() берётся из prefetch, без отдельного запроса на каждую карточку.
         """
-        main = self.images.filter(is_main=True).first()
-        if main:
-            return main
-        first = self.images.first()
-        if first:
-            return first
-        # Фоллбэк: если это оптовый товар без фото, ищем фото у розничного аналога
+        images = [img for img in self.images.all() if getattr(img, 'image', None)]
+        for img in images:
+            if img.is_main:
+                return img
+        if images:
+            return images[0]
         if self.catalog_type == 'wholesale' and self.external_id:
             retail = Product.objects.filter(
                 external_id=self.external_id,
                 catalog_type='retail'
             ).first()
             if retail:
-                main = retail.images.filter(is_main=True).first()
-                if main:
-                    return main
-                return retail.images.first()
+                return retail.get_main_image()
         return None
 
     def get_all_images(self):
@@ -607,6 +604,17 @@ class ProductImage(models.Model):
         if self.image:
             return self.image.url
         return None
+
+    @property
+    def card_url(self):
+        """Превью для сетки каталога. Исходный файл остаётся на месте."""
+        from .thumbnails import card_image_url
+        url = card_image_url(self.image)
+        if url:
+            return url
+        if self.image:
+            return self.image.url
+        return ''
 
 
 class Brand(models.Model):

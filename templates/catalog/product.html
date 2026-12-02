@@ -209,7 +209,7 @@
                     <button class="product-gallery__thumb {% if forloop.first %}is-active{% endif %}" 
                             data-image="{{ image.image.url }}"
                             data-alt="{{ image.alt|default:product.name }}">
-                        <img src="{{ image.image.url }}" alt="{{ image.alt }}">
+                        <img src="{{ image.card_url }}" alt="{{ image.alt }}" loading="lazy" decoding="async" width="96" height="72">
                     </button>
                     {% endfor %}
                 </div>

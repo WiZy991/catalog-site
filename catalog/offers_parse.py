@@ -106,84 +106,112 @@ def _extract_cross_number_keys(offer_elem: ET.Element, namespace: Optional[str])
     return keys
 
 
+def _price_amount(price_elem: ET.Element, namespace: Optional[str]) -> Optional[float]:
+    val_elem = _find(price_elem, 'ЦенаЗаЕдиницу', namespace)
+    if val_elem is None or not val_elem.text:
+        return None
+    try:
+        val = float(val_elem.text.strip().replace(',', '.').replace(' ', '').replace('\xa0', ''))
+    except (ValueError, TypeError):
+        return None
+    if val <= 0:
+        return None
+    return val
+
+
 def _parse_prices(offer_elem: ET.Element, namespace: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
+    """Розничная и оптовая цены.
+
+    Жёсткие UUID типов остаются приоритетом. Если у позиции другой тип
+    или тип не указан, берём положительную цену, чтобы карточка не оставалась с 0.
+    """
     retail_price = None
     wholesale_price = None
     prices_elem = _find(offer_elem, 'Цены', namespace)
-    if prices_elem is None:
-        return retail_price, wholesale_price
-    if namespace:
-        price_elems = prices_elem.findall(f'{{{namespace}}}Цена')
-    else:
-        price_elems = []
-    if not price_elems:
-        price_elems = prices_elem.findall('Цена')
+    price_elems: List[ET.Element] = []
+    if prices_elem is not None:
+        if namespace:
+            price_elems = prices_elem.findall(f'{{{namespace}}}Цена')
+        if not price_elems:
+            price_elems = prices_elem.findall('Цена')
+
+    parsed: List[Tuple[str, float]] = []
     for price_elem in price_elems:
+        val = _price_amount(price_elem, namespace)
+        if val is None:
+            continue
         type_elem = _find(price_elem, 'ИдТипаЦены', namespace)
-        val_elem = _find(price_elem, 'ЦенаЗаЕдиницу', namespace)
-        if type_elem is None or val_elem is None or not type_elem.text or not val_elem.text:
-            continue
-        try:
-            val = float(val_elem.text.strip().replace(',', '.').replace(' ', '').replace('\xa0', ''))
-        except (ValueError, TypeError):
-            continue
-        if val <= 0:
-            continue
-        type_id = type_elem.text.strip()
+        type_id = type_elem.text.strip() if (type_elem is not None and type_elem.text) else ''
+        parsed.append((type_id, val))
         if type_id == RETAIL_PRICE_TYPE_ID:
             retail_price = val
         elif type_id == WHOLESALE_PRICE_TYPE_ID:
             wholesale_price = val
+
+    # Опт не подменяем розницей: если оптового типа нет, поле не трогаем.
+    # Розницу заполняем чужим типом только когда своего UUID в предложении нет.
+    if retail_price is None:
+        for type_id, val in parsed:
+            if type_id != WHOLESALE_PRICE_TYPE_ID:
+                retail_price = val
+                break
     return retail_price, wholesale_price
 
 
-def _warehouse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int:
+def _iter_named(elem: ET.Element, tag: str, namespace: Optional[str]) -> List[ET.Element]:
+    found: List[ET.Element] = []
     if namespace:
-        warehouse_elems = offer_elem.findall(f'.//{{{namespace}}}Склад')
-    else:
-        warehouse_elems = []
-    if not warehouse_elems:
-        warehouse_elems = offer_elem.findall('.//Склад')
-    total = 0
-    for w in warehouse_elems:
-        raw = w.get('КоличествоНаСкладе') or w.get('QuantityInStock')
-        if not raw:
-            continue
-        try:
-            total += int(float(str(raw).strip().replace(',', '.')))
-        except (ValueError, TypeError):
-            continue
-    return total
+        found = elem.findall(f'.//{{{namespace}}}{tag}')
+    if not found:
+        found = elem.findall(f'.//{tag}')
+    return found
+
+
+def _qty_text(raw: Optional[str]) -> Optional[int]:
+    if raw is None:
+        return None
+    text = str(raw).strip().replace(',', '.').replace(' ', '').replace('\xa0', '')
+    if text == '':
+        return 0
+    try:
+        return int(float(text))
+    except (ValueError, TypeError):
+        return None
 
 
 def _tag_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> Tuple[int, bool]:
-    if namespace:
-        qty_elems = offer_elem.findall(f'.//{{{namespace}}}Количество')
-    else:
-        qty_elems = []
-    if not qty_elems:
-        qty_elems = offer_elem.findall('.//Количество')
+    """Сумма всех <Количество>, как в рабочем обмене."""
     total = 0
     found = False
-    for q in qty_elems:
-        if q is None or q.text is None:
+    for elem in _iter_named(offer_elem, 'Количество', namespace):
+        parsed = _qty_text(elem.text)
+        if parsed is None:
             continue
-        try:
-            total += int(float(q.text.strip().replace(',', '.')))
-            found = True
-        except (ValueError, TypeError):
-            continue
+        total += parsed
+        found = True
     return total, found
 
 
+def _warehouse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int:
+    total = 0
+    for warehouse in _iter_named(offer_elem, 'Склад', namespace):
+        raw = warehouse.get('КоличествоНаСкладе') or warehouse.get('QuantityInStock')
+        parsed = _qty_text(raw) if raw else None
+        if parsed is None:
+            continue
+        total += parsed
+    return total
+
+
 def _parse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int:
+    """Прежний приоритет: сумма <Количество>, склад только если её нет или она нулевая."""
     tag_total, tag_found = _tag_quantity(offer_elem, namespace)
-    wh_total = _warehouse_quantity(offer_elem, namespace)
+    warehouse_total = _warehouse_quantity(offer_elem, namespace)
     if tag_total > 0:
         return tag_total
-    if wh_total > 0:
-        return wh_total
-    return tag_total if tag_found else wh_total
+    if warehouse_total > 0:
+        return warehouse_total
+    return tag_total if tag_found else warehouse_total
 
 
 def parse_offer_element(offer_elem: ET.Element, namespace: Optional[str] = None) -> Dict[str, Any]:

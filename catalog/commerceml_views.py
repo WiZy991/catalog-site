@@ -2096,8 +2096,6 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
     if not offers:
         return {'status': 'success', 'processed': 0, 'updated': 0, 'errors': [], 'processed_external_ids': set()}
 
-    RETAIL_PRICE_TYPE_ID = 'f6708032-0bd5-11f1-811f-00155d01d802'
-    WHOLESALE_PRICE_TYPE_ID = 'b12f44c0-1208-11f1-811f-00155d01d802'
     stats = {
         'retail': {
             'processed': 0,
@@ -2106,6 +2104,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
             'errors': [],
             'processed_external_ids': set(),
             'processed_articles': set(),
+            'articles_with_stock': set(),
         },
         'wholesale': {
             'processed': 0,
@@ -2114,6 +2113,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
             'errors': [],
             'processed_external_ids': set(),
             'processed_articles': set(),
+            'articles_with_stock': set(),
         },
     }
 
@@ -2125,72 +2125,56 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
         return elem.find(f'.//{tag}')
 
     def _parse_prices(offer_elem):
-        retail_price = None
-        wholesale_price = None
-        prices_elem = _find(offer_elem, 'Цены')
-        if prices_elem is None:
-            return retail_price, wholesale_price
-        if namespace:
-            price_elems = prices_elem.findall(f'{{{namespace}}}Цена')
-        else:
-            price_elems = []
-        if not price_elems:
-            price_elems = prices_elem.findall('Цена')
-        for price_elem in price_elems:
-            type_elem = _find(price_elem, 'ИдТипаЦены')
-            val_elem = _find(price_elem, 'ЦенаЗаЕдиницу')
-            if type_elem is None or val_elem is None or not type_elem.text or not val_elem.text:
-                continue
-            try:
-                val = float(val_elem.text.strip().replace(',', '.').replace(' ', '').replace('\xa0', ''))
-            except (ValueError, TypeError):
-                continue
-            if val <= 0:
-                continue
-            type_id = type_elem.text.strip()
-            if type_id == RETAIL_PRICE_TYPE_ID:
-                retail_price = val
-            elif type_id == WHOLESALE_PRICE_TYPE_ID:
-                wholesale_price = val
-        return retail_price, wholesale_price
+        from .offers_parse import _parse_prices as parse_offer_prices
+        return parse_offer_prices(offer_elem, namespace)
 
     def _parse_quantity(offer_elem):
-        tag_total = 0
-        tag_found = False
-        if namespace:
-            qty_elems = offer_elem.findall(f'.//{{{namespace}}}Количество')
-        else:
-            qty_elems = []
-        if not qty_elems:
-            qty_elems = offer_elem.findall('.//Количество')
-        for q in qty_elems:
-            if q is None or q.text is None:
-                continue
-            try:
-                tag_total += int(float(q.text.strip().replace(',', '.')))
-                tag_found = True
-            except (ValueError, TypeError):
-                continue
-        wh_total = 0
-        if namespace:
-            warehouse_elems = offer_elem.findall(f'.//{{{namespace}}}Склад')
-        else:
-            warehouse_elems = []
-        if not warehouse_elems:
-            warehouse_elems = offer_elem.findall('.//Склад')
-        for w in warehouse_elems:
-            raw = w.get('КоличествоНаСкладе') or w.get('QuantityInStock')
-            if not raw:
-                continue
-            try:
-                wh_total += int(float(str(raw).strip().replace(',', '.')))
-            except (ValueError, TypeError):
-                continue
-        if tag_total > 0:
-            return tag_total
-        if wh_total > 0:
-            return wh_total
-        return tag_total if tag_found else wh_total
+        from .offers_parse import _parse_quantity as parse_offer_quantity
+        return parse_offer_quantity(offer_elem, namespace)
+
+    def _find_offer_product(catalog_type, product_id, article, supplier_article):
+        """Сначала полный Ид, затем артикул — как раньше. Артикул поставщика только если оба промаха."""
+        qs = Product.objects.filter(catalog_type=catalog_type)
+        found = qs.filter(external_id=product_id).first()
+        if found:
+            return found
+        article_key = (article or '').strip()
+        if article_key:
+            found = qs.filter(article=article_key).first()
+            if found:
+                return found
+        supplier_key = (supplier_article or '').strip()
+        if supplier_key and supplier_key != article_key:
+            matches = list(qs.filter(supplier_article=supplier_key)[:2])
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
+    def _inherit_base_price(product, catalog_type, product_id):
+        """Цена с базовой номенклатуры, если у характеристики в offers цены нет."""
+        if '#' not in (product_id or ''):
+            return
+        base_id = product_id.split('#', 1)[0].strip()
+        if not base_id:
+            return
+        if catalog_type == 'retail' and (not product.price or product.price <= 0):
+            base_price = (
+                Product.objects.filter(catalog_type='retail', external_id=base_id, price__gt=0)
+                .values_list('price', flat=True)
+                .first()
+            )
+            if base_price:
+                product.price = base_price
+        if catalog_type == 'wholesale' and (not product.wholesale_price or product.wholesale_price <= 0):
+            base_price = (
+                Product.objects.filter(
+                    catalog_type='wholesale', external_id=base_id, wholesale_price__gt=0
+                )
+                .values_list('wholesale_price', flat=True)
+                .first()
+            )
+            if base_price:
+                product.wholesale_price = base_price
 
     def _extract_supplier_article(offer_elem):
         # 1) Пытаемся найти Артикул1/Артикул в ХарактеристикиТовара
@@ -2435,11 +2419,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
 
         for catalog_type in ('retail', 'wholesale'):
             try:
-                product = Product.objects.filter(external_id=product_id, catalog_type=catalog_type).first()
-                if not product and article:
-                    product = Product.objects.filter(
-                        article=article, catalog_type=catalog_type
-                    ).first()
+                product = _find_offer_product(catalog_type, product_id, article, supplier_article)
                 created = product is None
                 category = get_category_for_product(offer_name, use_db_subcategories=True)
                 if not category:
@@ -2485,6 +2465,7 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                     product.price = retail_price
                 if catalog_type == 'wholesale' and wholesale_price is not None:
                     product.wholesale_price = wholesale_price
+                _inherit_base_price(product, catalog_type, product_id)
 
                 if created:
                     save_with_retry(product)
@@ -2506,7 +2487,10 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                 stats[catalog_type]['processed_external_ids'].add(product_id)
                 for art_key in (article, supplier_article):
                     if art_key and str(art_key).strip():
-                        stats[catalog_type]['processed_articles'].add(str(art_key).strip().upper())
+                        art_norm = str(art_key).strip().upper()
+                        stats[catalog_type]['processed_articles'].add(art_norm)
+                        if quantity > 0:
+                            stats[catalog_type]['articles_with_stock'].add(art_norm)
             except Exception as e:
                 stats[catalog_type]['errors'].append({'offer_id': product_id, 'error': str(e)})
 
@@ -2525,6 +2509,9 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
         for catalog_type in ('retail', 'wholesale'):
             ids_in_exchange = set(stats[catalog_type]['processed_external_ids'])
             articles_in_exchange = set(stats[catalog_type].get('processed_articles', set()))
+            # Артикул защищает карточку от скрытия только если в этом файле по нему есть остаток.
+            # Нулевые 04669A и похожие больше не остаются на сайте из-за старой копии.
+            articles_with_stock = set(stats[catalog_type].get('articles_with_stock', set()))
             processed_count = stats[catalog_type]['processed']
             errors_count = len(stats[catalog_type]['errors'])
             total_attempts = processed_count + errors_count
@@ -2549,8 +2536,8 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                 external_id__gt='',
                 is_active=True,
             ).exclude(external_id__in=ids_in_exchange)
-            if articles_in_exchange:
-                art_list = list(articles_in_exchange)
+            if articles_with_stock:
+                art_list = list(articles_with_stock)
                 art_lower = [a.lower() for a in art_list]
                 products_to_hide = products_to_hide.exclude(
                     Q(article__in=art_list) | Q(supplier_article__in=art_list)
@@ -2595,10 +2582,11 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                 ).exclude(
                     article=''
                 )
+                protect_articles = articles_with_stock or set()
                 stale_by_article = products_no_external.exclude(
-                    article__in=articles_in_exchange
+                    article__in=protect_articles
                 ).exclude(
-                    article__in=[a.lower() for a in articles_in_exchange]
+                    article__in=[a.lower() for a in protect_articles]
                 )
                 stale_count = stale_by_article.count()
                 if stale_count:
