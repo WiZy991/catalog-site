@@ -649,7 +649,7 @@
                     <div class="product-card__image">
                         {% with main_image=product.get_main_image %}
                             {% if main_image %}
-                                <img class="js-lazy" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="{{ main_image.image.url }}" alt="{{ product.name }}" decoding="async" width="480" height="360">
+                                <img src="{% url 'product_image' main_image.pk 'card' %}" alt="{{ product.name }}" loading="lazy" decoding="async" width="480" height="360">
                             {% else %}
                                 <div class="product-card__placeholder">
                                     <i class="bi bi-image"></i>

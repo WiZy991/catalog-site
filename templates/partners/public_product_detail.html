@@ -360,7 +360,7 @@
                 <div class="product-gallery__main">
                     {% with main_image=product.get_main_image %}
                         {% if main_image %}
-                            <img src="{{ main_image.image.url }}" alt="{{ product.name }}" id="mainImage" fetchpriority="high" decoding="async" onclick="onesimusOpenImageModal(this.src, this.alt)">
+                            <img src="{% url 'product_image' main_image.pk 'page' %}" alt="{{ product.name }}" id="mainImage" fetchpriority="high" decoding="async" onclick="onesimusOpenImageModal(this.src, this.alt)">
                         {% else %}
                             <div class="product-gallery__placeholder">
                                 <i class="bi bi-image"></i>
@@ -375,8 +375,8 @@
                 <div class="product-gallery__thumbs">
                     {% for image in all_images %}
                     <div class="product-gallery__thumb {% if forloop.first %}is-active{% endif %}" 
-                         onclick="changeImage('{{ image.image.url }}', this)">
-                        <img class="js-lazy" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-src="{{ image.image.url }}" alt="{{ product.name }}" decoding="async" width="96" height="72">
+                         onclick="changeImage('{% url 'product_image' image.pk 'page' %}', this)">
+                        <img src="{% url 'product_image' image.pk 'thumb' %}" alt="{{ product.name }}" loading="lazy" decoding="async" width="96" height="72">
                     </div>
                     {% endfor %}
                 </div>

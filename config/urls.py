@@ -23,6 +23,7 @@ from partners.admin_views import (
 from catalog import commerceml_views
 from catalog import farpost_views
 from catalog import views as catalog_views
+from catalog.image_views import product_image
 
 sitemaps = {
     'products': ProductSitemap,
@@ -155,6 +156,7 @@ urlpatterns = [
     
     # Favicon в корне
     path('favicon.ico', serve_favicon, name='favicon'),
+    path('product-img/<int:image_id>/<slug:size>.jpg', product_image, name='product_image'),
     
     # Стандартный протокол CommerceML 2 обмена с 1С (ОБЯЗАТЕЛЬНО ПЕРВЫМ после статики!)
     # ВАЖНО: Эти пути должны быть в самом начале списка для правильной работы
