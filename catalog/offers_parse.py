@@ -219,17 +219,25 @@ def _warehouse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int
 
 
 def _parse_quantity(offer_elem: ET.Element, namespace: Optional[str]) -> int:
-    """Остаток предложения. Ноль в его собственном <Количество> не добивается вложенными числами."""
+    """
+    Остаток предложения.
+
+    Приоритет:
+    1) свой <Количество> у <Предложение> (включая явный 0) — склад его НЕ перебивает;
+    2) любые найденные <Количество> в предложении (сумма); явный 0 важнее склада;
+    3) сумма КоличествоНаСкладе, только если тегов Количество нет.
+    """
     direct_total, direct_found = _direct_offer_quantity(offer_elem)
     if direct_found:
         return max(direct_total, 0)
+
     tag_total, tag_found = _tag_quantity(offer_elem, namespace)
+    if tag_found:
+        # Явный ноль в XML = нет в наличии. Не подмешиваем КоличествоНаСкладе.
+        return max(tag_total, 0)
+
     warehouse_total = _warehouse_quantity(offer_elem, namespace)
-    if tag_total > 0:
-        return tag_total
-    if warehouse_total > 0:
-        return warehouse_total
-    return tag_total if tag_found else warehouse_total
+    return max(warehouse_total, 0)
 
 
 def parse_offer_element(offer_elem: ET.Element, namespace: Optional[str] = None) -> Dict[str, Any]:

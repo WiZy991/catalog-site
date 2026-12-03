@@ -133,6 +133,52 @@ os.makedirs(EXCHANGE_DIR, exist_ok=True)
 
 # SQLite: лимит переменных в одном SQL (historically 999). Чаним IN/UPDATE по PK.
 _SQLITE_IN_CHUNK = 400
+# Накопленные external_id/pk из offers за сессию обмена (файлы приходят разными HTTP-запросами).
+_OFFERS_EXCHANGE_STATE_FILE = os.path.join(EXCHANGE_DIR, '_offers_exchange_state.json')
+
+
+def _reset_offers_exchange_state():
+    """Сброс накопления offers в начале нового сеанса 1С (checkauth/init)."""
+    try:
+        if os.path.exists(_OFFERS_EXCHANGE_STATE_FILE):
+            os.remove(_OFFERS_EXCHANGE_STATE_FILE)
+            logger.info('Сброшен _offers_exchange_state.json (новый сеанс обмена)')
+    except OSError as e:
+        logger.warning(f'Не удалось сбросить offers exchange state: {e}')
+
+
+def _merge_offers_exchange_state(stats) -> dict:
+    """Дописывает id/pk/articles текущего offers-файла в state на диске."""
+    import json
+
+    state = {
+        'retail': {'ids': [], 'pks': [], 'articles': []},
+        'wholesale': {'ids': [], 'pks': [], 'articles': []},
+    }
+    if os.path.exists(_OFFERS_EXCHANGE_STATE_FILE):
+        try:
+            with open(_OFFERS_EXCHANGE_STATE_FILE, 'r', encoding='utf-8') as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                state.update(loaded)
+        except Exception as e:
+            logger.warning(f'Не прочитали offers exchange state: {e}')
+
+    for ct in ('retail', 'wholesale'):
+        bucket = state.setdefault(ct, {'ids': [], 'pks': [], 'articles': []})
+        ids = set(bucket.get('ids') or ()) | set(stats[ct].get('processed_external_ids') or ())
+        pks = set(bucket.get('pks') or ()) | set(stats[ct].get('processed_pks') or ())
+        arts = set(bucket.get('articles') or ()) | set(stats[ct].get('processed_articles') or ())
+        bucket['ids'] = list(ids)
+        bucket['pks'] = list(pks)
+        bucket['articles'] = list(arts)
+
+    try:
+        with open(_OFFERS_EXCHANGE_STATE_FILE, 'w', encoding='utf-8') as fh:
+            json.dump(state, fh)
+    except Exception as e:
+        logger.warning(f'Не записали offers exchange state: {e}')
+    return state
 
 
 def _chunked_pk_update(pks, **update_fields) -> int:
@@ -504,6 +550,9 @@ def handle_checkauth(request):
         return HttpResponse('failure\nОшибка авторизации', status=401)
     
     logger.info("Авторизация успешна, создаем сессию")
+
+    # Новый сеанс 1С — сбрасываем накопленные offers id, иначе «хвосты» с прошлого обмена.
+    _reset_offers_exchange_state()
     
     # Генерируем Cookie для сессии
     import secrets
@@ -577,6 +626,8 @@ def handle_init(request):
     #     return HttpResponse('failure\nСессия недействительна', status=401)
     
     logger.info("Отправляем параметры обмена")
+    # На всякий случай сбрасываем и на init (некоторые конфигурации 1С ходят без checkauth).
+    _reset_offers_exchange_state()
     zip_support = 'yes' if SUPPORT_ZIP else 'no'
     response_text = f'zip={zip_support}\nfile_limit={FILE_LIMIT}'
     logger.info(f"Ответ init: {response_text}")
@@ -2609,13 +2660,22 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                 stats[ct].get('processed_articles') or ()
             )
 
-    # Обнуляем остаток у товаров, которых нет в текущем offers-файле.
+    # Копим id за сессию (несколько offers*.xml = разные HTTP-запросы) и обнуляем по накопленному набору.
     # 1С часто не присылает qty=0 вовсе — без этого шага на сайте остаются «призраки».
+    merged_state = _merge_offers_exchange_state(stats)
+
     if getattr(settings, 'ONE_C_HIDE_MISSING_PRODUCTS', False):
         for catalog_type in ('retail', 'wholesale'):
-            ids_in_exchange = set(stats[catalog_type]['processed_external_ids'])
-            updated_pks = set(stats[catalog_type].get('processed_pks', set()))
-            articles_in_exchange = set(stats[catalog_type].get('processed_articles', set()))
+            bucket = merged_state.get(catalog_type) or {}
+            ids_in_exchange = set(bucket.get('ids') or ()) | set(
+                stats[catalog_type]['processed_external_ids']
+            )
+            updated_pks = set(bucket.get('pks') or ()) | set(
+                stats[catalog_type].get('processed_pks') or ()
+            )
+            articles_in_exchange = set(bucket.get('articles') or ()) | set(
+                stats[catalog_type].get('processed_articles') or ()
+            )
             articles_with_stock = set(stats[catalog_type].get('articles_with_stock', set()))
             processed_count = stats[catalog_type]['processed']
             errors_count = len(stats[catalog_type]['errors'])
@@ -2635,6 +2695,10 @@ def process_offers_file_single_pass(root, namespaces, filename, request=None):
                 )
                 continue
 
+            logger.info(
+                f"offers.xml hide {catalog_type}: accumulated ids={len(ids_in_exchange)}, "
+                f"pks={len(updated_pks)} (текущий файл processed={processed_count})"
+            )
             hidden_count = _zero_stale_stock_not_in_exchange(
                 catalog_type,
                 ids_in_exchange=ids_in_exchange,
