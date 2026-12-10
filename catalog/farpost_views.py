@@ -6,8 +6,7 @@ from django.http import HttpResponse
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.cache import cache_page
 from django.conf import settings
-from .models import Product
-from .services import generate_farpost_api_file
+from .services import farpost_catalog_queryset, generate_farpost_api_file
 
 
 @require_http_methods(["GET"])
@@ -36,18 +35,10 @@ def farpost_price_list(request, file_format=None):
         else:
             file_format = 'csv'
     
-    # Все активные retail с остатком — в один файл целиком (как раньше).
+    # Те же карточки, что розничный каталог показывает «в наличии», с ценой > 0.
     # Без prefetch_related('images') на весь queryset: у SQLite лимит переменных
     # в IN (...), из‑за этого Farpost ловил 500 «too many SQL variables».
-    products = (
-        Product.objects.filter(
-            is_active=True,
-            catalog_type='retail',
-            quantity__gt=0,
-        )
-        .select_related('category')
-        .order_by('id')
-    )
+    products = farpost_catalog_queryset(None)
     
     # Нормализуем формат
     file_format = file_format.lower()

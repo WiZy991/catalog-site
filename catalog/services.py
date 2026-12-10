@@ -3941,6 +3941,60 @@ def generate_farpost_images(product, request=None):
     return image_urls
 
 
+def farpost_catalog_queryset(selected=None):
+    """
+    Те же карточки, что розничный каталог показывает как «в наличии», и только с ценой > 0.
+    Оптовая строка из админки заменяется своей розничной парой: в файл не должен
+    попасть остаток партнёрского каталога.
+    """
+    visible = Product.for_site_catalog('retail').filter(price__gt=0)
+    if selected is None:
+        return visible.select_related('category').order_by('id')
+    retail_ids = selected.filter(catalog_type='retail').values('pk')
+    wholesale_ids = (
+        selected.filter(catalog_type='wholesale')
+        .exclude(external_id__isnull=True)
+        .exclude(external_id='')
+        .values('external_id')
+    )
+    return (
+        visible.filter(Q(pk__in=retail_ids) | Q(external_id__in=wholesale_ids))
+        .select_related('category')
+        .order_by('id')
+        .distinct()
+    )
+
+
+def farpost_export_stock(product):
+    """
+    Остаток для файла Farpost — число с розничной карточки, которую видит каталог.
+    Подпись «Наличие» строится из того же условия, а не из отдельного поля.
+    """
+    site = product
+    if getattr(product, 'catalog_type', None) != 'retail':
+        try:
+            site = product.get_retail_counterpart()
+        except Exception:
+            site = None
+    hidden = (0, 'Нет в наличии')
+    if site is None or getattr(site, 'catalog_type', None) != 'retail':
+        return hidden
+    try:
+        qty = int(site.quantity or 0)
+    except (TypeError, ValueError):
+        return hidden
+    price = site.price
+    if (
+        site.is_active
+        and site.availability == 'in_stock'
+        and qty > 0
+        and price is not None
+        and price > 0
+    ):
+        return qty, 'В наличии'
+    return hidden
+
+
 def farpost_export_unit_price(product):
     """
     Розничная цена для Farpost (как на витрине): всегда из записи основного каталога (retail),
@@ -4123,12 +4177,17 @@ def enrich_wholesale_catalog_codes(product):
 def farpost_export_article(product):
     """
     Колонка «Артикул» в выгрузке Farpost — номер производителя / OEM из 1С.
-    Не подставляем артикул 1С (он идёт отдельной колонкой «Артикул (1С)»).
+    Не подставляем весь список кросс-номеров: иначе остаток этой карточки
+    в файле выглядит как остаток каждого номера из списка.
+    Если номера производителя нет — артикул, который показан на сайте.
     """
     val = product_part_number_value(product)
     if val:
         return val
-    return product_oem_value(product) or ''
+    oem = _product_characteristic_value_by_keys(product, OEM_SOURCE_KEYS)
+    if oem:
+        return str(oem).strip().lstrip('/')
+    return product_catalog_article_value(product)
 
 
 def farpost_csv_cell_excel_text_preserve(value):
@@ -4212,8 +4271,7 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
                 parse_farpost_export_fields(product)
             )
 
-            # Количество: если товар неактивен или снят с продажи — отправляем 0 (сигнал для удаления на Farpost)
-            quantity = product.quantity if product.is_active else 0
+            quantity, availability_label = farpost_export_stock(product)
 
             # ВАЖНО: Используем полное название товара, а не очищенное
             # Фарпост должен видеть полное наименование товара
@@ -4226,7 +4284,7 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
                 farpost_csv_cell_excel_text_preserve(product.supplier_article),
                 farpost_export_brand(product),
                 product.get_condition_display(),
-                product.get_availability_display(),
+                availability_label,
                 quantity,
                 characteristics,
                 format_models_multiline(models_value),
@@ -4281,8 +4339,7 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
                 parse_farpost_export_fields(product)
             )
 
-            # Количество: если товар неактивен — отправляем 0 (сигнал для удаления на Farpost)
-            quantity = product.quantity if product.is_active else 0
+            quantity, availability_label = farpost_export_stock(product)
 
             # ВАЖНО: Используем полное название товара, а не очищенное
             # Фарпост должен видеть полное наименование товара
@@ -4295,7 +4352,7 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
                 product.supplier_article or '',
                 farpost_export_brand(product),
                 product.get_condition_display(),
-                product.get_availability_display(),
+                availability_label,
                 quantity,
                 characteristics,
                 format_models_multiline(models_value),
@@ -4329,8 +4386,7 @@ def generate_farpost_api_file(products, file_format='xls', request=None):
         root = Element('offers')
         
         for product in products:
-            # Количество: 0 = снять с публикации, >0 = в наличии
-            quantity = product.quantity if product.is_active else 0
+            quantity, _availability_label = farpost_export_stock(product)
             available = 'true' if quantity > 0 else 'false'
             
             offer_elem = SubElement(root, 'offer')

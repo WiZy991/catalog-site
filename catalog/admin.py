@@ -185,11 +185,9 @@ class FarpostExportMixin:
     
     def export_farpost(self, request, queryset):
         """Экспорт выбранных товаров в формат Farpost согласно ТЗ."""
-        queryset = queryset.filter(
-            is_active=True,
-            catalog_type='retail',
-            quantity__gt=0,
-        )
+        selected_count = queryset.count()
+        from .services import farpost_catalog_queryset
+        queryset = farpost_catalog_queryset(queryset)
         from .services import (
             generate_farpost_title,
             generate_farpost_images,
@@ -198,6 +196,7 @@ class FarpostExportMixin:
             format_models_multiline,
             farpost_csv_cell_excel_text_preserve,
             farpost_export_unit_price,
+            farpost_export_stock,
             farpost_export_article,
             farpost_export_brand,
             parse_farpost_export_fields,
@@ -231,7 +230,7 @@ class FarpostExportMixin:
                 parse_farpost_export_fields(product)
             )
 
-            quantity = product.quantity if product.is_active else 0
+            quantity, availability_label = farpost_export_stock(product)
             
             if not product.article:
                 no_article_count += 1
@@ -250,7 +249,7 @@ class FarpostExportMixin:
                 farpost_csv_cell_excel_text_preserve(product.supplier_article),
                 farpost_export_brand(product),
                 product.get_condition_display(),
-                product.get_availability_display(),
+                availability_label,
                 quantity,
                 characteristics,
                 format_models_multiline(models_value),
@@ -285,6 +284,15 @@ class FarpostExportMixin:
                 f'ВНИМАНИЕ: {zero_price_count} товаров с ценой 0 — '
                 f'Farpost не принимает объявления с нулевой ценой.',
                 level=warn,
+            )
+        exported_count = queryset.count()
+        if selected_count and exported_count < selected_count:
+            self.message_user(
+                request,
+                f'В файл попало {exported_count} из {selected_count}. '
+                f'Остальные не показаны в розничном каталоге как «в наличии» '
+                f'или у них цена 0. Остаток в колонке «Количество» — с этой же карточки.',
+                level=messages.INFO,
             )
         
         return response
@@ -1196,11 +1204,8 @@ class ProductAdmin(ImportExportModelAdmin, FarpostExportMixin, admin.ModelAdmin)
     
     def sync_to_farpost_api(self, request, queryset):
         """Синхронизировать выбранные товары с API Farpost."""
-        queryset = queryset.filter(
-            is_active=True,
-            catalog_type='retail',
-            quantity__gt=0,
-        )
+        from .services import farpost_catalog_queryset
+        queryset = farpost_catalog_queryset(queryset)
         from .models import FarpostAPISettings
         from .services import sync_to_farpost_api, generate_farpost_api_file
         
